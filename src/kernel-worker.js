@@ -166,7 +166,7 @@ async function initializeDevices(){
  send('phase',{text:'Connecting virtual hardware'});
  const files = {'flipper-networks':'/usr/local/libexec/flipper-networks','flipper-lab':'/usr/local/sbin/flipper-lab','flipper-lab-http':'/usr/local/libexec/flipper-lab-http','nmcli':'/usr/local/bin/nmcli'};
  for(const [file,path] of Object.entries(files)){
-  const response=await fetch(asset('./guest/'+file));
+  const response=await fetch(asset('./guest/'+file+'?v=fixture-subnet-1'));
   if(!response.ok)throw Error('Не загрузился компонент стенда '+file);
   const install=await vm.exec('/bin/sh',['-ec','mkdir -p /usr/local/libexec; cat > "$1"; chmod 755 "$1"','install',path],{user:'root',input:new Uint8Array(await response.arrayBuffer())});
   if(install.exitCode!==0)throw Error(install.stderr);

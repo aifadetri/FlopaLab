@@ -278,7 +278,7 @@ function start() {
   $('network-info').textContent='Waiting for Linux networking…';
   $('storage-info').textContent='Opening the profile disk…';
   navigator.storage?.persist?.().catch(()=>{});
-  worker=new Worker(new URL('./kernel-worker.js?v=scanner-2',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./kernel-worker.js?v=fixture-subnet-1',import.meta.url),{type:'module'});
   const sender=worker;
   bootPromise = new Promise((resolve,reject)=>{
     function fail(message) {
@@ -479,7 +479,7 @@ function screenPNG(desktop){
 $('panel-png').onclick=()=>screenPNG(false);$('desktop-png').onclick=()=>screenPNG(true);
 $('zoom').onclick=()=>{zoom=!zoom;$('zoom').setAttribute('aria-pressed',String(zoom));$('device').contentDocument?.body.classList.toggle('zoom',zoom);$('device').contentWindow.focus();};
 async function diskOperation(type,mode,diskName,file){
-  const tool=new Worker(new URL('./kernel-worker.js?v=scanner-2',import.meta.url),{type:'module'});
+  const tool=new Worker(new URL('./kernel-worker.js?v=fixture-subnet-1',import.meta.url),{type:'module'});
   try{
     return await new Promise((resolve,reject)=>{
       tool.onerror=e=>reject(Error(e.message));
