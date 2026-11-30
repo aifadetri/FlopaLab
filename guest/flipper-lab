@@ -109,7 +109,7 @@ bootstrap() {
   make_ap lab 192.0.2.1 lab
   make_ap guest 198.51.100.1 guest
   # Traps prevent a request for an unplugged lab fixture leaking into the WAN.
-  for net in 192.0.2.0/30 198.51.100.0/30 198.18.0.0/15; do
+  for net in 192.0.2.0/30 198.51.100.0/30 "$network_subnet"; do
     ip route replace unreachable "$net" metric 32760
   done
   mkdir -p "$run/upper" "$run/work" "$pub"

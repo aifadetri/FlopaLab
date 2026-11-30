@@ -3,7 +3,10 @@ networks=/var/lib/flipper-web/networks
 net_public=$run/access-points
 network_id() { [[ ${1:-} =~ ^net([1-9]|1[0-9]|2[0-4])$ ]]; }
 network_read() { read -r net_port net_security net_name < "$networks/$1/info"; }
-network_address() { printf '198.18.%d.%d' "${1#net}" "$2"; }
+# Reserve the upper half of TEST-NET-1 for /30 fixtures. unkernel uses
+# 198.18.0.0/15 for synthetic DNS answers routed through Wisp.
+network_subnet=192.0.2.128/25
+network_address() { printf '192.0.2.%d' "$((128 + ${1#net} * 4 + $2))"; }
 network_publish() {
   local entry id net_port net_security net_name
   mkdir -p "$networks"
