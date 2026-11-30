@@ -1,0 +1,231 @@
+#!/bin/bash
+# FlipCTL 862 uses this portion of nmcli on images without NetworkManager.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+run=/run/flipper-lab
+ctl=/usr/local/sbin/flipper-lab
+points=$run/access-points
+read_state() {
+  ethernet=0 wifi=off charging=0 battery=0 display=off radio=1 wwan=1 peer=off
+  if [[ -r $run/state ]]; then
+    read -r ethernet wifi charging battery display radio wwan peer < "$run/state"
+    peer=${peer:-off}
+  fi
+  case $wifi in lab) station='Flipper Lab';; guest) station='Flipper Guest';; *) station=$(access_point "$wifi" name);; esac
+  lan=$(cat "$run/attached-eth1" 2>/dev/null || true)
+  usb=$(cat "$run/attached-usb" 2>/dev/null || true)
+  lan_name=$(access_point "$lan" name)
+  usb_name=$(access_point "$usb" name)
+  if [[ $ethernet == 1 || $wifi == guest ]]; then
+    connectivity=unknown
+    if [[ -r $run/connectivity ]]; then read -r connectivity < "$run/connectivity"; fi
+  elif [[ $wifi != off || $peer != off || -n $lan || -n $usb ]]; then connectivity=limited; else connectivity=none; fi
+}
+access_point() {
+  local id=$1 field=$2 slot port security name
+  [[ -n $id && -r $points ]] || return 0
+  while read -r slot port security name; do
+    [[ $slot == "$id" ]] || continue
+    case "$field" in name) printf '%s\n' "$name";; security) printf '%s\n' "$security";; esac
+    return 0
+  done < "$points"
+}
+profile_id() {
+  case "$1" in 'Flipper Lab') echo lab;; 'Flipper Guest') echo guest;;
+    *)
+      [[ -r $points ]] || return 10
+      local slot port security name
+      while read -r slot port security name; do
+        if [[ $port == wifi && $name == "$1" ]]; then printf '%s\n' "$slot"; return; fi
+      done < "$points"
+      return 10;;
+  esac
+}
+call_lab() { if ((EUID == 0)); then "$ctl" "$@"; else sudo -n -- "$ctl" "$@"; fi; }
+connect_wifi() {
+  local name=${1:?expected Wi-Fi network name} id pass=''
+  shift
+  id=$(profile_id "$name") || { echo 'Wi-Fi network not found.' >&2; return 10; }
+  if [[ $id == lab || $id == guest ]]; then call_lab wifi "$id"; return; fi
+  while (($#)); do
+    case "$1" in
+      password) pass=${2:?expected password}; shift 2;;
+      ifname) [[ ${2:-} == wlan0 ]] || return 10; shift 2;;
+      *) echo "Unsupported Wi-Fi option: $1" >&2; return 2;;
+    esac
+  done
+  if [[ -z $pass && $(access_point "$id" security) == password && -t 0 ]]; then
+    read -rs -p 'Test Wi-Fi password: ' pass
+    echo >&2
+  fi
+  printf '%s\n' "$pass" | call_lab network-join "$id" >/dev/null
+}
+wifi_row() {
+  local id=$1 name=$2 signal=$3 security=$4 index=$5 item value sep=
+  local IFS=,
+  for item in ${fields:-SSID,SIGNAL,SECURITY}; do
+    case "$item" in
+      SSID) value=$name;; SIGNAL) value=$signal;; SECURITY) value=$security;;
+      IN-USE) value=''; [[ $wifi != "$id" ]] || value='*';;
+      ACTIVE) if [[ $wifi == "$id" ]]; then value=yes; else value=no; fi;;
+      DEVICE) value=wlan0;; MODE) value=Infra;; CHAN) value=$(( (index - 1) % 11 + 1 ));;
+      BSSID) printf -v value '02:46:31:00:00:%02X' "$index"; value=${value//:/\\:};;
+      *) value='';;
+    esac
+    printf '%s%s' "$sep" "$value"
+    sep=:
+  done
+  printf '\n'
+}
+wifi_list() {
+  [[ $radio == 1 ]] || return 0
+  local slot port security name index
+  wifi_row lab 'Flipper Lab' 86 -- 1
+  wifi_row guest 'Flipper Guest' 68 -- 2
+  if [[ -r $points ]]; then
+    while read -r slot port security name; do
+      [[ $port == wifi ]] || continue
+      index=${slot#net}
+      if [[ $security == password ]]; then security=WPA2; else security=--; fi
+      wifi_row "$slot" "$name" "$((80-index))" "$security" "$((index+2))"
+    done < "$points"
+  fi
+}
+device_row() {
+  local dev=$1 type=$2 state=$3 name=$4 connectivity=$5 field value sep=
+  local IFS=,
+  for field in ${fields:-DEVICE,TYPE,STATE,CONNECTION,IP4-CONNECTIVITY,IP6-CONNECTIVITY}; do
+    case "$field" in
+      DEVICE) value=$dev;; TYPE) value=$type;; STATE) value=$state;;
+      CONNECTION) value=$name;; CONNECTIVITY|IP4-CONNECTIVITY) value=$connectivity;;
+      IP6-CONNECTIVITY) value=none;;
+      *) value='';;
+    esac
+    printf '%s%s' "$sep" "$value"
+    sep=:
+  done
+  printf '\n'
+}
+switch_name() { if [[ $1 == 1 ]]; then echo enabled; else echo disabled; fi; }
+details() {
+  local name=$1 id auto=yes dev=wlan0 key_mgmt=none
+  if [[ $name == Wired ]]; then
+    [[ $ethernet == 1 ]] || return 10
+    dev=eth0
+    printf 'connection.id:Wired\nconnection.type:802-3-ethernet\nipv4.method:auto\n'
+  elif [[ -n $lan_name && $name == "$lan_name" || -n $usb_name && $name == "$usb_name" ]]; then
+    if [[ $name == "$lan_name" ]]; then dev=eth1; else dev=flipusb0; fi
+    printf 'connection.id:%s\nconnection.type:802-3-ethernet\nipv4.method:manual\n' "$name"
+  elif [[ $name == 'Laptop ETH1' || $name == 'Laptop USB' ]]; then
+    if [[ $name == 'Laptop ETH1' && $peer == eth1 ]]; then dev=eth1
+    elif [[ $name == 'Laptop USB' && $peer == usb ]]; then dev=flipusb0
+    else return 10; fi
+    printf 'connection.id:%s\nconnection.type:802-3-ethernet\nipv4.method:manual\n' "$name"
+  else
+    id=$(profile_id "$name") || return 10
+    [[ -e $run/saved-$id ]] || return 10
+    [[ ! -e $run/manual-$id ]] || auto=no
+    if [[ $(access_point "$id" security) == password ]]; then key_mgmt=wpa-psk; fi
+    printf 'connection.id:%s\nconnection.type:802-11-wireless\nconnection.autoconnect:%s\n802-11-wireless.ssid:%s\n802-11-wireless-security.key-mgmt:%s\nipv4.method:auto\nipv6.method:disabled\n' "$name" "$auto" "$name" "$key_mgmt"
+    [[ $wifi == "$id" ]] || return 0
+  fi
+  device_info "$dev"
+}
+device_info() {
+  local dev=$1 state=disconnected gateway dns
+  case "$dev" in eth0|wlan0|eth1|flipusb0) ;; *) return 10;; esac
+  if [[ $dev == eth0 && $ethernet == 1 || $dev == wlan0 && $wifi != off ||
+        $dev == eth1 && ( $peer == eth1 || -n $lan ) || $dev == flipusb0 && ( $peer == usb || -n $usb ) ]]; then state=connected; fi
+  if [[ $state == connected ]]; then printf 'GENERAL.STATE:100 (connected)\n'; else printf 'GENERAL.STATE:30 (disconnected)\n'; fi
+  ip -o -4 addr show "$dev" | awk '{printf "IP4.ADDRESS[%d]:%s\n",NR,$4}'
+  ip -o -6 addr show "$dev" scope global | awk '{printf "IP6.ADDRESS[%d]:%s\n",NR,$4}'
+  gateway=$(ip -4 route show default dev "$dev" | awk 'NR==1 {print $3}')
+  if [[ -n $gateway ]]; then
+    printf 'IP4.GATEWAY:%s\nipv4.gateway:%s\n' "$gateway" "$gateway"
+    dns=$(awk '$1=="nameserver"{print $2;exit}' /etc/resolv.conf)
+    [[ -z $dns ]] || printf 'IP4.DNS[1]:%s\nipv4.dns:%s\n' "$dns" "$dns"
+  fi
+}
+fields=
+while (($#)); do
+  case "$1" in
+    -t|--terse|--show-secrets|-a|--ask) shift;;
+    -f|--fields) fields=${2:?expected fields}; shift 2;;
+    *) break;;
+  esac
+done
+if [[ ${1:-} == dev ]]; then shift; set -- device "$@"; fi
+if [[ ${1:-} == con ]]; then shift; set -- connection "$@"; fi
+read_state
+case "${1:-} ${2:-}" in
+  'general ')
+    case $fields in
+      CONNECTIVITY) echo "$connectivity";;
+      CONNECTIVITY,WIFI,WWAN|'') printf '%s:%s:%s\n' "$connectivity" "$(switch_name "$radio")" "$(switch_name "$wwan")";;
+      *) exit 2;;
+    esac;;
+  'monitor ')
+    previous="$ethernet $wifi $radio $wwan $connectivity $peer $lan $usb $(stat -c %i "$points" 2>/dev/null || true)"
+    while sleep 1; do
+      read_state
+      current="$ethernet $wifi $radio $wwan $connectivity $peer $lan $usb $(stat -c %i "$points" 2>/dev/null || true)"
+      if [[ $previous != "$current" ]]; then echo 'network changed'; previous=$current; fi
+    done;;
+  'radio all'|'radio wifi') call_lab radio "$2" "${3:?expected on or off}";;
+  'device wifi')
+    case ${3:-list} in
+      rescan) [[ $radio == 1 ]];;
+      list) wifi_list;;
+      connect) shift 3; connect_wifi "$@";;
+      *) exit 2;;
+    esac;;
+  'device show') device_info "${3:-}";;
+  'device '|'device status')
+    if [[ $fields == DEVICE,TYPE ]]; then printf 'eth0:ethernet\neth1:ethernet\nflipusb0:ethernet\nwlan0:wifi\n'; exit; fi
+    if [[ $ethernet == 1 ]]; then device_row eth0 ethernet connected Wired "$connectivity"
+    else device_row eth0 ethernet disconnected '' none; fi
+    if [[ $wifi == off ]]; then device_row wlan0 wifi disconnected '' none
+    elif [[ $wifi == guest && $ethernet == 0 ]]; then device_row wlan0 wifi connected "$station" "$connectivity"
+    else device_row wlan0 wifi connected "$station" limited; fi
+    if [[ $peer == eth1 ]]; then lan_name='Laptop ETH1'; fi
+    if [[ $peer == usb ]]; then usb_name='Laptop USB'; fi
+    if [[ -n $lan_name ]]; then device_row eth1 ethernet connected "$lan_name" limited
+    else device_row eth1 ethernet disconnected '' none; fi
+    if [[ -n $usb_name ]]; then device_row flipusb0 ethernet connected "$usb_name" limited
+    else device_row flipusb0 ethernet disconnected '' none; fi;;
+  'connection show')
+    if [[ ${3:-} == --active ]]; then
+      [[ $ethernet != 1 ]] || echo 'eth0:Wired'
+      [[ -z $station ]] || printf 'wlan0:%s\n' "$station"
+      [[ $peer != eth1 ]] || echo 'eth1:Laptop ETH1'
+      [[ $peer != usb ]] || echo 'flipusb0:Laptop USB'
+      [[ -z $lan_name ]] || printf 'eth1:%s\n' "$lan_name"
+      [[ -z $usb_name ]] || printf 'flipusb0:%s\n' "$usb_name"
+    elif [[ -n ${3:-} ]]; then
+      if [[ $fields == ipv4.method ]]; then
+        if [[ $3 == 'Laptop ETH1' || $3 == 'Laptop USB' || $3 == "$lan_name" || $3 == "$usb_name" ]]; then echo 'ipv4.method:manual'; else echo 'ipv4.method:auto'; fi
+      else details "$3"; fi
+    else
+      [[ ! -e $run/saved-lab ]] || echo 'Flipper Lab:802-11-wireless'
+      [[ ! -e $run/saved-guest ]] || echo 'Flipper Guest:802-11-wireless'
+      [[ $ethernet != 1 ]] || echo 'Wired:802-3-ethernet'
+      if [[ -r $points ]]; then
+        while read -r slot port security name; do
+          [[ $port == wifi && -e $run/saved-$slot ]] || continue
+          printf '%s:802-11-wireless\n' "$name"
+        done < "$points"
+      fi
+      [[ -z $lan_name ]] || printf '%s:802-3-ethernet\n' "$lan_name"
+      [[ -z $usb_name ]] || printf '%s:802-3-ethernet\n' "$usb_name"
+    fi;;
+  'connection down')
+    id=$(profile_id "${3:-}")
+    [[ $wifi == "$id" ]] || exit 10
+    call_lab wifi off;;
+  'connection up') connect_wifi "${3:-}";;
+  'connection delete') call_lab forget "$(profile_id "${3:-}")";;
+  'connection modify')
+    [[ ${4:-} == connection.autoconnect ]] || exit 2
+    call_lab autoconnect "$(profile_id "${3:-}")" "${5:-}";;
+  *) echo 'Unsupported command for the virtual Flipper network.' >&2; exit 2;;
+esac

@@ -1,0 +1,137 @@
+# Sourced by the virtual hardware controller under its existing lock.
+networks=/var/lib/flipper-web/networks
+net_public=$run/access-points
+network_id() { [[ ${1:-} =~ ^net([1-9]|1[0-9]|2[0-4])$ ]]; }
+network_read() { read -r net_port net_security net_name < "$networks/$1/info"; }
+network_address() { printf '198.18.%d.%d' "${1#net}" "$2"; }
+network_publish() {
+  local entry id net_port net_security net_name
+  mkdir -p "$networks"
+  : > "$net_public.tmp"
+  for entry in "$networks"/net*/info; do
+    [[ -f $entry ]] || continue
+    id=${entry%/info}; id=${id##*/}
+    network_id "$id" || continue
+    network_read "$id"
+    printf '%s %s %s %s\n' "$id" "$net_port" "$net_security" "$net_name" >> "$net_public.tmp"
+  done
+  mv "$net_public.tmp" "$net_public"
+}
+network_password() {
+  local salt=$1 pass=$2 digest
+  digest=$(printf '%s\n%s' "$salt" "$pass" | sha256sum)
+  printf '%s\n' "${digest%% *}"
+}
+network_create() {
+  local port=$1 name=$2 security=$3 pass id index salt net_port net_security net_name
+  [[ $port == wifi || $port == eth1 || $port == usb ]] || die 'Unknown lab port.'
+  [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.\ -]{0,31}$ && $name != *' ' ]] || die 'Use 1–32 letters, numbers, spaces, dots, dashes or underscores.'
+  [[ $name != 'Flipper Lab' && $name != 'Flipper Guest' && $name != 'Wired' && $name != 'Laptop ETH1' && $name != 'Laptop USB' ]] || die 'That name is reserved.'
+  [[ $security == open || ( $security == password && $port == wifi ) ]] || die 'Only Wi-Fi supports a password.'
+  if [[ $security == password ]]; then
+    local LC_ALL=C
+    IFS= read -r pass || die 'Missing test Wi-Fi password.'
+    [[ $pass =~ ^[[:print:]]{8,63}$ ]] || die 'Use a test password of 8–63 printable ASCII characters.'
+  fi
+  mkdir -p "$networks"
+  for ((index=1; index<=24; index++)); do
+    if [[ -f $networks/net$index/info ]]; then
+      network_read "net$index"
+      [[ $net_name != "$name" ]] || die 'A lab network already uses this name.'
+    elif [[ -z ${id:-} ]]; then id=net$index; fi
+  done
+  [[ -n ${id:-} ]] || die 'This disk already has 24 lab networks.'
+  mkdir -p "$networks/$id"
+  if [[ $security == password ]]; then
+    read -r salt < /proc/sys/kernel/random/uuid
+    (umask 077; printf '%s %s\n' "$salt" "$(network_password "$salt" "$pass")" > "$networks/$id/secret")
+  fi
+  printf '%s %s %s\n' "$port" "$security" "$name" > "$networks/$id/info.tmp"
+  mv "$networks/$id/info.tmp" "$networks/$id/info"
+  network_publish
+}
+network_ensure() {
+  local id=$1
+  ip -n "$switch" link show dev "$id" >/dev/null 2>&1 ||
+    ip -n "$switch" link add "$id" type bridge stp_state 0 forward_delay 0
+  ip -n "$switch" link set "$id" up
+  make_ap "$id" "$(network_address "$id" 1)" "$id"
+}
+network_link() {
+  local port=$1 next=$2 dev wire previous
+  case "$port" in eth1) dev=eth1 wire=lanwire;; usb) dev=flipusb0 wire=usbwire;; *) die 'Unknown wired port.';; esac
+  previous=$(cat "$run/attached-$port" 2>/dev/null || true)
+  [[ $next != "$previous" ]] || return 0
+  ip -n "$switch" link set "$wire" down
+  ip -n "$switch" link set "$wire" nomaster
+  if [[ -n $previous ]]; then ip addr del "$(network_address "$previous" 2)/30" dev "$dev" 2>/dev/null || true; fi
+  if [[ -n $next ]]; then
+    network_ensure "$next"
+    ip addr add "$(network_address "$next" 2)/30" dev "$dev"
+    ip -n "$switch" link set "$wire" master "$next" up
+    printf '%s\n' "$next" > "$run/attached-$port"
+  else rm -f "$run/attached-$port"; fi
+}
+network_join() {
+  local id=$1 net_port net_security net_name salt expected pass
+  network_id "$id" && network_read "$id" || die 'Lab network not found.'
+  if [[ $net_port == wifi ]]; then
+    [[ $radio == 1 ]] || die 'Wi-Fi radio is off.'
+    if [[ $net_security == password ]]; then
+      read -r salt expected < "$networks/$id/secret"
+      IFS= read -r pass || die 'Missing test Wi-Fi password.'
+      [[ $(network_password "$salt" "$pass") == "$expected" ]] || die 'Incorrect test Wi-Fi password.'
+    fi
+    configure_net "$ethernet" "$wifi" "$ethernet" "$id" 0
+    wifi=$id
+  else
+    if [[ $peer == "$net_port" ]]; then
+      configure_laptop off
+      peer=off
+    fi
+    network_link "$net_port" "$id"
+  fi
+  write_state
+}
+network_leave() {
+  local id=$1 net_port net_security net_name
+  network_id "$id" && network_read "$id" || die 'Lab network not found.'
+  if [[ $wifi == "$id" ]]; then
+    configure_net "$ethernet" "$wifi" "$ethernet" off 0
+    wifi=off
+  elif [[ $net_port != wifi && $(cat "$run/attached-$net_port" 2>/dev/null || true) == "$id" ]]; then
+    network_link "$net_port" ''
+  fi
+  write_state
+}
+network_remove() {
+  local id=$1 host pid
+  network_leave "$id"
+  host=f1-$id
+  if [[ -e /run/netns/$host ]]; then
+    while read -r pid; do [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; done < <(ip netns pids "$host")
+    ip -n "$switch" link del "ap-$id" 2>/dev/null || true
+    ip netns del "$host"
+  fi
+  if ip -n "$switch" link show dev "$id" >/dev/null 2>&1; then ip -n "$switch" link del "$id"; fi
+  rm -f "$networks/$id"/{info,secret}
+  rm -f "$run/saved-$id" "$run/manual-$id"
+  rmdir "$networks/$id"
+  network_publish
+}
+network_status() {
+  local id port security name attached comma='' eth1 usb
+  eth1=$(cat "$run/attached-eth1" 2>/dev/null || true)
+  usb=$(cat "$run/attached-usb" 2>/dev/null || true)
+  printf '['
+  if [[ -r $net_public ]]; then
+    while read -r id port security name; do
+      attached=false
+      if [[ $id == "$wifi" || $id == "$eth1" || $id == "$usb" ]]; then attached=true; fi
+      printf '%s{"id":"%s","port":"%s","security":"%s","name":"%s","endpoint":"%s","attached":%s}' \
+        "$comma" "$id" "$port" "$security" "$name" "$(network_address "$id" 1)" "$attached"
+      comma=,
+    done < "$net_public"
+  fi
+  printf ']'
+}

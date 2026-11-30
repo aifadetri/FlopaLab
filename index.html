@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>FlopaLab by @aifadetri · Emulator</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="emulator.css">
+</head>
+<body class="emulator">
+  <header class="top shell">
+    <a class="brand" href="launch.html" data-leave><span class="brand-pixel" aria-hidden="true"></span><span class="wordmark">Flopa<b>Lab</b></span><small class="byline">by @aifadetri</small></a>
+    <nav class="site-links" aria-label="Site"><a class="back" href="launch.html" data-leave>All profiles</a><a class="back" href="about.html" data-leave>About</a></nav>
+  </header>
+  <main class="shell">
+    <section class="workspace-head" aria-label="Emulator session">
+      <div>
+        <h1 id="profile-title">Flipper One</h1><p id="profile-description"></p>
+        <dl class="build-strip" aria-label="Emulator build">
+          <div><dt>FlipCTL</dt><dd>ospack 862 <code>a8efa4a</code></dd></div>
+          <div><dt>Linux</dt><dd><code id="guest-linux">7.3.4+</code></dd></div>
+        </dl>
+      </div>
+      <div class="session-actions">
+        <div id="status" role="status">Powered off</div>
+        <button id="stop" disabled>Power off</button>
+        <button id="start" class="primary" disabled>Start</button>
+      </div>
+    </section>
+    <div class="workbench">
+      <aside id="library" aria-label="Workspace sidebar">
+        <div class="library-heading"><span class="library-icon" aria-hidden="true"></span><strong>Workspace</strong><button id="hide-library" aria-label="Hide workspace sidebar">Hide</button></div>
+        <nav class="sidebar-modes" aria-label="Workspace views">
+          <button id="explorer-tab" type="button" aria-pressed="true" aria-controls="explorer">Explorer</button>
+          <button id="library-tab" type="button" aria-pressed="false" aria-controls="library-content">Library</button>
+        </nav>
+        <section id="explorer" aria-labelledby="explorer-title">
+          <div class="explorer-heading"><h2 id="explorer-title">Guest files</h2><button id="tree-refresh" type="button" disabled>Refresh</button></div>
+          <div class="tree-roots" aria-label="Filesystem location"><button id="tree-home" type="button" aria-pressed="true">Home</button><button id="tree-root" type="button" aria-pressed="false">Linux /</button></div>
+          <code id="tree-path" title="Selected guest path">/home/user</code>
+          <div class="tree-toolbar"><button id="tree-upload" type="button" title="Upload to the selected folder · 16 MiB per file" disabled>Upload</button><button id="tree-download" type="button" title="Download the selected file · up to 16 MiB" disabled>Download</button><input id="guest-file-input" type="file" multiple hidden></div>
+          <p class="explorer-hint" id="tree-hint">Start Linux to browse its files.</p>
+          <ul id="file-tree" aria-label="Guest filesystem"></ul>
+          <output id="files-result" aria-live="polite"></output>
+        </section>
+        <div id="library-content" hidden>
+        <section class="library-section" aria-labelledby="flippers-title">
+          <div class="library-section-head"><h2 id="flippers-title">My Flippers</h2><button id="test-copy" disabled>New copy</button></div>
+          <ul class="library-list" id="saved-flippers"></ul>
+          <form id="rename-session" class="library-form" hidden><label for="session-name">Session name</label><input id="session-name" maxlength="60" required><button>Save name</button></form>
+          <button class="library-text-button" id="rename-toggle">Rename selected disk</button>
+          <output id="library-result" aria-live="polite"></output>
+        </section>
+        <section class="library-section" id="library-apps" aria-labelledby="apps-title">
+          <div class="library-section-head"><h2 id="apps-title">Apps on disk</h2><button id="library-add" disabled>Add app</button></div>
+          <label class="sr-only" for="library-filter">Search apps</label><input id="library-filter" type="search" placeholder="Search apps">
+          <ul class="library-list apps-list" id="installed-apps"></ul>
+          <small class="drop-hint">Drop an AppImage or Flipper script here.</small>
+        </section>
+        </div>
+      </aside>
+      <div class="workspace-main">
+    <div class="workspace">
+      <div class="workspace-bar">
+        <nav class="view-switch" aria-label="Handheld view">
+          <button id="home" aria-pressed="true" disabled>Device</button>
+          <button id="apps" aria-pressed="false" disabled>App catalog</button>
+          <button id="try-wifi-scanner" type="button" disabled>Wi-Fi Scanner</button>
+        </nav>
+        <div class="quick-actions">
+          <button id="show-library" aria-controls="library" aria-expanded="true" hidden>Workspace</button>
+          <button id="zoom" disabled aria-pressed="false">Zoom</button>
+          <button id="terminal" aria-expanded="false" aria-controls="console" disabled>Terminal</button>
+        </div>
+      </div>
+      <output id="scanner-result" aria-live="polite"></output>
+      <section id="screens" aria-label="Emulator displays">
+        <section class="machine" id="handheld" aria-label="Handheld display">
+          <div id="boot">
+            <img id="boot-device" src="device.png" width="2048" height="1080" alt="">
+            <h2 id="boot-title">Power on your Flipper</h2>
+            <p id="boot-detail">Start Linux to activate the handheld.</p>
+            <div class="progress"><div id="bar"></div></div>
+            <div class="download-row"><span id="download">Image loads on demand</span><span id="kernel"></span></div>
+          </div>
+          <iframe id="device" title="Flipper One handheld display and buttons" hidden></iframe>
+        </section>
+        <section id="monitor" hidden aria-label="External KDE monitor">
+          <div class="monitor-head"><strong id="monitor-port">HDMI</strong><span id="monitor-status" role="status"></span><button id="detach" title="Unplug the virtual display">Unplug</button></div>
+          <div id="desktop" aria-label="KDE Plasma desktop"></div>
+        </section>
+      </section>
+      <div class="below"><span>Use the device buttons or your keyboard.</span><span id="frames">256 × 144</span></div>
+    </div>
+    <details id="console">
+      <summary>Linux terminal <span id="shell-status" role="status">Powered off</span></summary>
+      <div class="terminal-body">
+        <div id="shell-screen"></div>
+        <div class="shell-toolbar">
+          <span>Ctrl+C interrupts · Ctrl+Shift+C / V or ⌘C / V for clipboard</span>
+          <button id="shell-reopen" hidden>New shell</button>
+        </div>
+        <details class="boot-log"><summary>Boot log</summary><pre id="log" tabindex="0"></pre></details>
+      </div>
+    </details>
+    <div class="lab-tools" aria-label="Session tools">
+      <section class="tool-card upload-card" id="drop" aria-labelledby="upload-title">
+        <div><h2 id="upload-title">Test an app</h2><p>Drop an ARM64 AppImage or Flipper script to launch it.</p></div>
+        <input type="file" id="app-file" accept=".AppImage,.py,.js,.lua,.sh" hidden>
+        <div class="actions"><button id="pick-app" disabled>Choose file</button><button id="try-app" disabled>Try Hello World</button></div>
+        <progress id="app-progress" hidden max="1" value="0"></progress><output id="app-result" aria-live="polite"></output>
+      </section>
+      <details class="tool-card drawer">
+        <summary>Virtual hardware</summary>
+        <fieldset id="lab-controls" disabled aria-label="Virtual hardware">
+          <div class="hardware-grid">
+            <label class="kde-only">Monitor<select id="display"><option value="off">Unplugged</option><option value="hdmi">HDMI</option><option value="usb-c">USB-C 1 · DisplayPort</option></select></label>
+            <label>Wi-Fi<select id="wifi"><option value="off">Off</option><option value="lab">Flipper Lab</option><option value="guest">Flipper Guest</option></select></label>
+            <label>Test laptop<select id="peer"><option value="off">Unplugged</option><option value="eth1">ETH1 · Ethernet</option><option value="usb">USB Ethernet</option></select></label>
+            <label class="check"><input type="checkbox" id="ethernet" checked>Ethernet cable</label>
+            <label class="check"><input type="checkbox" id="charging">USB-C charging</label>
+            <label class="battery">Battery <output id="level">75%</output><input aria-label="Battery level" id="battery" type="range" min="0" max="100" value="75"></label>
+          </div><output id="hardware-status" aria-live="polite"></output>
+        </fieldset>
+      </details>
+      <details class="tool-card drawer network-lab">
+        <summary>Network lab</summary>
+        <fieldset id="network-controls" disabled aria-label="Network lab">
+          <p>Create isolated test networks for this disk. Wi-Fi passwords simulate joining an access point. The Ethernet uplink still handles internet access.</p>
+          <form id="network-form">
+            <label>Network name<input name="ssid" required maxlength="32" placeholder="Office Lab" autocomplete="off"></label>
+            <div class="network-field"><label for="network-port">Interface</label><select id="network-port" name="port"><option value="wifi">Wi-Fi · wlan0</option><option value="eth1">ETH1 · eth1</option><option value="usb">USB Ethernet · flipusb0</option></select></div>
+            <label class="check"><input type="checkbox" name="protected">Require Wi-Fi password</label>
+            <label id="network-create-secret" hidden>Test password<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="63"></label>
+            <button type="submit">Create network</button>
+          </form>
+          <ul id="networks-list" aria-label="Lab networks"></ul>
+          <output id="network-result" aria-live="polite"></output>
+        </fieldset>
+      </details>
+      <details class="tool-card drawer">
+        <summary>Disk &amp; screenshots</summary>
+        <div class="actions"><button id="save" disabled>Save disk</button><button id="panel-png" disabled>Handheld PNG</button><button id="desktop-png" class="kde-only" disabled>Desktop PNG</button><button id="download-log">Boot log</button></div>
+        <div class="actions"><select id="test-disk" aria-label="Selected disk" hidden></select><button id="backup">Download copy</button><button id="restore">Restore copy</button><input id="restore-file" type="file" accept=".f1disk" hidden></div>
+        <output id="disk-result" aria-live="polite"></output>
+      </details>
+    </div>
+    <footer class="session-info"><span id="network-info">Network idle</span><span id="storage-info" role="status">Saves stay in this browser</span></footer>
+      </div>
+    </div>
+  </main>
+  <dialog class="copy-dialog" id="new-copy" aria-labelledby="new-copy-title">
+    <form method="dialog">
+      <h2 id="new-copy-title">New copy</h2>
+      <p id="copy-source"></p>
+      <label for="copy-name">Name</label>
+      <input id="copy-name" maxlength="60" pattern=".*\S.*" required autofocus>
+      <label class="copy-check"><input id="boot-copy" type="checkbox" checked> Start after creating</label>
+      <div class="actions"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="create">Create copy</button></div>
+    </form>
+  </dialog>
+  <dialog class="copy-dialog" id="delete-copy" aria-labelledby="delete-copy-title">
+    <form method="dialog">
+      <h2 id="delete-copy-title">Delete copy</h2>
+      <p id="delete-copy-message"></p>
+      <div class="actions"><button value="cancel" autofocus>Cancel</button><button class="delete-confirm" value="delete">Delete copy</button></div>
+    </form>
+  </dialog>
+  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=scanner-2');</script>
+</body>
+</html>
