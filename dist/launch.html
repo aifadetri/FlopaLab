@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Run Flipper One in your browser with a handheld display or a KDE desktop.">
+  <meta name="color-scheme" content="dark">
+  <title>FlopaLab by @aifadetri</title>
+  <link rel="stylesheet" href="./launch.css">
+  <script type="module" src="./launch.js"></script>
+</head>
+<body>
+  <header class="top wrap">
+    <a href="./launch.html" class="brand"><span class="brand-pixel" aria-hidden="true"></span><span class="wordmark">Flopa<b>Lab</b></span><small class="byline">by @aifadetri</small></a>
+    <nav class="site-links" aria-label="Site"><a class="source" href="./about.html">About</a><a class="source" href="https://github.com/aifadetri/FlopaLab">GitHub <span aria-hidden="true">↗</span></a></nav>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-pixels" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <h1 id="title" class="hero-title">Flopa<span>Lab</span></h1>
+      <p>Run Flipper One in your browser. Choose the handheld emulator or add a KDE desktop.</p>
+      <dl class="build-strip" aria-label="Emulator build">
+        <div><dt>FlipCTL</dt><dd>ospack 862 <code>a8efa4a</code></dd></div>
+        <div><dt>Linux</dt><dd>Debian 13 ARM64 <code>7.3.4+</code></dd></div>
+      </dl>
+    </section>
+    <section class="choices" aria-label="Emulator profiles">
+      <article class="card">
+        <div class="scene handheld-scene"><canvas id="handheld-art" width="176" height="72" aria-hidden="true"></canvas></div>
+        <div class="body">
+          <h2>Flipper One</h2>
+          <p>Use the handheld screen and buttons to explore FlipCTL and test your apps.</p>
+          <a class="launch main-launch" href="./?launch=flipper"><span class="play" aria-hidden="true"></span> Launch Flipper One</a>
+        </div>
+      </article>
+      <article class="card">
+        <div class="scene desktop-scene"><canvas id="desktop-art" width="176" height="72" aria-hidden="true"></canvas></div>
+        <div class="body">
+          <h2>Flipper One + KDE</h2>
+          <p>Use the handheld and a full KDE desktop side by side, on the same system.</p>
+          <a class="launch desktop-launch" href="./?launch=kde"><span class="play" aria-hidden="true"></span> Launch Flipper + KDE</a>
+        </div>
+      </article>
+    </section>
+  </main>
+  <footer class="wrap"><span>FlopaLab by @aifadetri</span><span>Independent community project</span></footer>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="About FlopaLab, an independent browser-based workspace for testing Flipper One apps.">
+  <meta name="color-scheme" content="dark">
+  <title>About · FlopaLab by @aifadetri</title>
+  <link rel="stylesheet" href="./launch.css">
+</head>
+<body>
+  <header class="top wrap">
+    <a href="./launch.html" class="brand"><span class="brand-pixel" aria-hidden="true"></span><span class="wordmark">Flopa<b>Lab</b></span><small class="byline">by @aifadetri</small></a>
+    <nav class="site-links" aria-label="Site"><a class="source" href="./launch.html">Profiles</a><a class="source" href="https://github.com/aifadetri/FlopaLab">GitHub</a></nav>
+  </header>
+  <main class="wrap about-main">
+    <section class="about-hero">
+      <h1 class="hero-title">Flopa<span>Lab</span></h1>
+      <p>An independent workspace for exploring the Flipper One interface and testing ARM64 apps in your browser. Run FlipCTL on the handheld display, or add a KDE desktop on a virtual external monitor.</p>
+      <a class="launch" href="./launch.html"><span class="play" aria-hidden="true"></span> Choose a profile</a>
+    </section>
+    <div class="about-grid">
+      <section class="about-card">
+        <h2>Test your own apps</h2>
+        <p>Drop an ARM64 AppImage or a Flipper script into the workspace. Browse apps on the active disk, launch them with FlipCTL and use the Explorer sidebar to browse Linux folders and exchange test files.</p>
+      </section>
+      <section class="about-card">
+        <h2>Keep separate sessions</h2>
+        <p>Name your saved disks, boot a test copy and export a backup. Each disk stores its own apps and settings in this browser. Opening a session boots Linux from that disk.</p>
+      </section>
+      <section class="about-card">
+        <h2>See what the guest sees</h2>
+        <p>Use the device buttons, capture either display or inspect Linux in the terminal. Try virtual Ethernet, Wi-Fi, USB charging and HDMI/USB-C display connections.</p>
+      </section>
+      <section class="about-card">
+        <h2>How it runs</h2>
+        <p>Both profiles run Debian 13 ARM64 with Linux <code>7.3.4+</code> and FlipCTL from ospack build 862 (<code>a8efa4a</code>) through unkernel. The KDE profile runs Plasma 6.3 in the same guest and displays it through noVNC. Guest internet uses a Wisp relay.</p>
+      </section>
+      <section class="about-card full" id="credits">
+        <h2>Source and credits</h2>
+        <p>This community project is independent of Flipper Devices. The lab models selected hardware interfaces. Physical radio, GPIO and USB analysis require hardware.</p>
+        <p><a href="https://github.com/aifadetri/FlopaLab">FlopaLab source</a> · <a href="https://github.com/flipperdevices/flipctl-slint">FlipCTL</a> · <a href="https://github.com/flipperdevices/flipctl-apps">App catalog</a> · <a href="https://github.com/pithings/unkernel">unkernel</a> · <a href="vendor/noVNC-LICENSE.txt">noVNC license</a> · <a href="vendor/xterm-LICENSE">xterm.js license</a></p>
+        <p><a href="examples/hello/LICENSE">Hello World license</a> · <a href="examples/hello/THIRD-PARTY-LICENSES.md">Hello World dependencies</a> · <a href="firmware/RAMFS-SOURCES.txt">Firmware loader sources</a></p>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap"><span>FlopaLab by @aifadetri</span><span>Independent community project</span></footer>
+</body>
+</html>

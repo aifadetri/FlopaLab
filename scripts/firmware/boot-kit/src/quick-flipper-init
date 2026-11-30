@@ -1,0 +1,27 @@
+#!/bin/bash
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8
+exec </dev/hvc0 >/dev/hvc0 2>&1
+mount -t tmpfs -o mode=1777,nodev,nosuid tmpfs /tmp
+mkdir -p /run/user/1000 /run/dbus /tmp/.X11-unix /home/user/Apps /dev/shm /dev/pts
+chown user:user /run/user/1000 /home/user/Apps
+chmod 700 /run/user/1000
+chmod 1777 /tmp/.X11-unix
+mount -t tmpfs -o mode=1777 tmpfs /dev/shm
+mount -t devpts -o gid=5,mode=620 devpts /dev/pts
+[ ! -c /dev/fuse ] || chmod 666 /dev/fuse
+ip link set lo up
+/run/flipper-ui/ethernet 1 &
+/run/flipper-ui/power init || true
+dbus-uuidgen --ensure=/etc/machine-id
+dbus-daemon --system --fork
+setpriv --reuid=user --regid=user --init-groups -- dbus-daemon --session --address=unix:path=/run/user/1000/bus --fork
+/run/flipper-display-port &
+/run/flipper-app-port &
+setpriv --reuid=user --regid=user --init-groups -- env HOME=/home/user XDG_RUNTIME_DIR=/run/user/1000 /run/flipper-ui/panel-session > /tmp/flipctl.log 2>&1 &
+if [ -x /run/stock-desktop/Xtigervnc ]; then
+    /run/stock-desktop/flipper-desktop-port &
+    setpriv --reuid=user --regid=user --init-groups -- /run/stock-desktop/desktop-session > /tmp/flipper-stock-plasma.log 2>&1 &
+fi
+echo "Stock firmware quick-panel session started"
+exec setsid /bin/bash -i

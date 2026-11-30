@@ -1,0 +1,199 @@
+diff --git a/apps/wifi-scanner/app.toml b/apps/wifi-scanner/app.toml
+index 4405ad6..0eadbdf 100644
+--- a/apps/wifi-scanner/app.toml
++++ b/apps/wifi-scanner/app.toml
+@@ -7,7 +7,7 @@
+ #
+ # `audio` is what earns it the sound server: Locate beeps faster as the signal grows,
+ # on the speaker flipctl pins the app to, and changes nothing about the system's sound.
+-name = "Wi-Fi Scanner"
++name = "Wi-Fi Scanner (FlopaLab)"
+ icon = "icon.png"
+ wayland = "./target/release/wifi-scanner-app"
+ folder = "Network"
+diff --git a/apps/wifi-scanner/src/main.rs b/apps/wifi-scanner/src/main.rs
+index ee5173e..7e6af0b 100644
+--- a/apps/wifi-scanner/src/main.rs
++++ b/apps/wifi-scanner/src/main.rs
+@@ -159,6 +159,8 @@ impl Wifi {
+     fn status(&self, count: usize) -> String {
+         if self.scanning() {
+             "Scanning".into()
++        } else if watch::virtual_wifi() {
++            format!("{count} lab networks")
+         } else if watch::onboard_iface().is_none() {
+             "No Wi-Fi".into()
+         } else {
+@@ -174,6 +176,8 @@ impl Wifi {
+         let empty = if self.scanning() {
+             let dots = (self.started.elapsed().as_millis() / 400 % 4) as usize;
+             format!("Scanning{}", ".".repeat(dots))
++        } else if watch::virtual_wifi() {
++            "No lab networks found".into()
+         } else if watch::onboard_iface().is_none() {
+             "The Wi-Fi is not available".into()
+         } else {
+@@ -209,12 +213,22 @@ impl Wifi {
+     }
+ 
+     fn analyze(&mut self) -> View {
++        if watch::virtual_wifi() { return self.view; }
+         let Some(net) = self.net() else { return self.view };
+         self.watch = Some(Watch::start(net));
+         View::Traffic
+     }
+ 
+     fn details(&self, n: &Network) -> Page {
++        if watch::virtual_wifi() {
++            return Page::detail(vec![
++                heading(fit(&ascii(&n.ssid), 200), ""),
++                pair("Source", "Network lab"),
++                pair("BSSID", dot11::fmt(&n.bssid)),
++                pair("Channel", n.channel().to_string()),
++                pair("Security", n.security.name()),
++            ]);
++        }
+         let ssid =
+             if n.hidden || n.ssid.is_empty() { "(hidden)".to_string() } else { n.ssid.clone() };
+         let mut rows: Vec<Row> = vec![
+@@ -659,7 +673,11 @@ impl App for Wifi {
+                         self.modal(|under| ui::dolphin(under, a, more), ui::ADVICE_SCRIM)
+                     }
+                     View::Details => self.details(&n),
+-                    _ => Page::menu(ACTIONS.iter().map(|a| item(*a)).collect()).id("actions"),
++                    _ => {
++                        let actions: &[&str] =
++                            if watch::virtual_wifi() { &["Details", "Scan Again"] } else { &ACTIONS };
++                        Page::menu(actions.iter().map(|a| item(*a)).collect()).id("actions")
++                    }
+                 };
+             }
+             _ => {}
+@@ -699,8 +717,10 @@ impl App for Wifi {
+     fn buttons(&self) -> [&str; 5] {
+         match self.view {
+             View::List => ["", "", "", "Actions", ""],
++            View::Card if watch::virtual_wifi() => ["", "", "", "More", ""],
+             View::Card => ["", "Help", "", "More", "Locate"],
+             View::Advice => ["", "", "", "More", "Analyze"],
++            View::Details if watch::virtual_wifi() => ["", "", "", "", ""],
+             View::Details => ["", "", "", "", "Analyze"],
+             View::Actions => ["", "", "", "", ""],
+             View::Traffic => ["", "Clients", "", "Events", "Graph"],
+@@ -736,6 +756,7 @@ impl App for Wifi {
+                 ui.select(0);
+                 Actions
+             }
++            (Card, Key::View) if watch::virtual_wifi() => return true,
+             (Card, Key::View) => {
+                 self.advice_page = 0;
+                 Advice
+@@ -746,6 +767,7 @@ impl App for Wifi {
+                 Details
+             }
+             (Card | Actions, Key::Back) => List,
++            (Card, Key::Run) if watch::virtual_wifi() => return true,
+             (Card, Key::Run) => {
+                 let Some(n) = self.net() else { return true };
+                 self.analyze();
+@@ -785,14 +807,14 @@ impl App for Wifi {
+             (Advice, Key::Back) => Card,
+             (Advice | Details, Key::Run) | (Details, Key::Ok) => self.analyze(),
+             (Details, Key::Back) => self.back,
+-            (Actions, Key::Ok) => match ui.selected() {
+-                0 => self.analyze(),
+-                1 => {
++            (Actions, Key::Ok) => match (watch::virtual_wifi(), ui.selected()) {
++                (false, 0) => self.analyze(),
++                (false, 1) | (true, 0) => {
+                     self.back = List;
+                     ui.scroll_to(0);
+                     Details
+                 }
+-                2 => {
++                (false, 2) => {
+                     self.advice_page = 0;
+                     Advice
+                 }
+@@ -888,7 +910,8 @@ fn row_of(n: &Network) -> ui::Row {
+     };
+     ui::Row {
+         ssid: if n.hidden || n.ssid.is_empty() { "(hidden)".into() } else { n.ssid.clone() },
+-        sub: format!("{}  Channel {}  {}MHz", band(n.freq), n.channel(), n.width),
++        sub: if n.protocol == "Simulated" { format!("Network lab  Channel {}", n.channel()) }
++        else { format!("{}  Channel {}  {}MHz", band(n.freq), n.channel(), n.width) },
+         level: match n.signal {
+             s if s >= -60 => 3,
+             s if s >= -70 => 2,
+diff --git a/apps/wifi-scanner/src/watch.rs b/apps/wifi-scanner/src/watch.rs
+index 577bf6d..ac2d1e1 100644
+--- a/apps/wifi-scanner/src/watch.rs
++++ b/apps/wifi-scanner/src/watch.rs
+@@ -27,6 +27,54 @@ pub fn onboard_iface() -> Option<String> {
+     })
+ }
+ 
++/// Browser lab guests expose test access points through their nmcli shim.
++pub fn virtual_wifi() -> bool {
++    onboard_iface().is_none() && std::path::Path::new("/run/flipper-lab/access-points").is_file()
++}
++
++fn virtual_scan() -> Vec<Network> {
++    let Ok(output) = Command::new("/usr/local/bin/nmcli")
++        .args(["-t", "-f", "SSID,SIGNAL,SECURITY,CHAN,IN-USE,BSSID", "device", "wifi", "list"])
++        .output()
++    else {
++        return Vec::new();
++    };
++    if !output.status.success() {
++        return Vec::new();
++    }
++    String::from_utf8_lossy(&output.stdout).lines().filter_map(virtual_network).collect()
++}
++
++fn virtual_network(line: &str) -> Option<Network> {
++    let mut fields = line.splitn(6, ':');
++    let ssid = fields.next()?.to_owned();
++    let signal = fields.next()?.parse::<i32>().ok()?.clamp(0, 100);
++    let security = match fields.next()? {
++        "--" => scan::Security::Open,
++        "WPA2" => scan::Security::Wpa2,
++        _ => return None,
++    };
++    let channel = fields.next()?.parse::<u32>().ok()?;
++    if !(1..=11).contains(&channel) {
++        return None;
++    }
++    let joined = fields.next()? == "*";
++    let address = fields.next()?.replace("\\:", ":");
++    let mut octets = address.split(':');
++    let mut bssid = [0; 6];
++    for byte in &mut bssid {
++        *byte = u8::from_str_radix(octets.next()?, 16).ok()?;
++    }
++    if octets.next().is_some() {
++        return None;
++    }
++    let freq = 2407 + channel * 5;
++    Some(Network {
++        bssid, ssid, signal: signal / 2 - 100, security, joined, freq, center: freq,
++        width: 20, protocol: "Simulated", ..Default::default()
++    })
++}
++
+ /// The networks the last scan saw, and a rescan through NetworkManager.
+ #[derive(Clone, Default)]
+ pub struct Scanner {
+@@ -42,6 +90,12 @@ impl Scanner {
+         }
+         let me = self.clone();
+         std::thread::spawn(move || {
++            if virtual_wifi() {
++                *me.nets.lock().unwrap() = virtual_scan();
++                me.scanning.store(false, Ordering::SeqCst);
++                flipctl_app::redraw();
++                return;
++            }
+             let read = |me: &Scanner| {
+                 let Some(iface) = onboard_iface() else { return };
+                 let found = nl::ifindex(&iface)
