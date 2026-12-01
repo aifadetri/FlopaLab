@@ -312,7 +312,7 @@ onmessage=async({data:m})=>{
    if(shell?.id===m.id)shell.pty?.resize(m.cols,m.rows);
    return;
   }
-  if(['import','devices','device-status','lab-network','list-apps','run-app','run-wifi-scanner','list-files','upload-file','download-file'].includes(m.type)){
+  if(['import','devices','device-status','lab-network','list-apps','run-app','list-files','upload-file','download-file'].includes(m.type)){
    if(shuttingDown){send('operation',{id:m.id,error:'Linux выключается'});return;}
    changes=changes.then(async()=>{
    try{
@@ -327,7 +327,6 @@ onmessage=async({data:m})=>{
      if(m.action==='add' || m.action==='remove')await save();
     }else if(m.type==='list-apps')value=await listApps(vm);
     else if(m.type==='run-app')value=await openApp(vm,m.path);
-    else if(m.type==='run-wifi-scanner')value=await openApp(vm,await ensureWifiScanner(vm));
     else if(m.type==='list-files')value=await listGuestFiles(vm,m.path);
     else if(m.type==='upload-file'){await uploadGuestFile(vm,m.path,m.file);await save();}
     else if(m.type==='download-file')value=await downloadGuestFile(vm,m.path);

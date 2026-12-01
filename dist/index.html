@@ -67,7 +67,6 @@
         <nav class="view-switch" aria-label="Handheld view">
           <button id="home" aria-pressed="true" disabled>Device</button>
           <button id="apps" aria-pressed="false" disabled>App catalog</button>
-          <button id="try-wifi-scanner" type="button" disabled>Wi-Fi Scanner</button>
         </nav>
         <div class="quick-actions">
           <button id="show-library" aria-controls="library" aria-expanded="true" hidden>Workspace</button>
@@ -75,7 +74,6 @@
           <button id="terminal" aria-expanded="false" aria-controls="console" disabled>Terminal</button>
         </div>
       </div>
-      <output id="scanner-result" aria-live="polite"></output>
       <section id="screens" aria-label="Emulator displays">
         <section class="machine" id="handheld" aria-label="Handheld display">
           <div id="boot">
@@ -168,6 +166,6 @@
       <div class="actions"><button value="cancel" autofocus>Cancel</button><button class="delete-confirm" value="delete">Delete copy</button></div>
     </form>
   </dialog>
-  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=stock-scan-2');</script>
+  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=toolbar-1');</script>
 </body>
 </html>

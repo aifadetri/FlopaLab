@@ -37,7 +37,6 @@ function controls() {
   $('display').disabled = profile !== 'kde';
   $('detach').disabled = locked || !ready;
   $('try-app').disabled = $('pick-app').disabled = !supported || locked || Boolean(queuedFile);
-  $('try-wifi-scanner').disabled = !ready || $('try-app').disabled;
   $('library-add').disabled = $('pick-app').disabled;
   for (const id of ['test-copy','rename-toggle','session-name']) $(id).disabled = locked || !supported;
   explorer.setLocked(locked);
@@ -278,7 +277,7 @@ function start() {
   $('network-info').textContent='Waiting for Linux networking…';
   $('storage-info').textContent='Opening the profile disk…';
   navigator.storage?.persist?.().catch(()=>{});
-  worker=new Worker(new URL('./kernel-worker.js?v=stock-scan-2',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./kernel-worker.js?v=toolbar-1',import.meta.url),{type:'module'});
   const sender=worker;
   bootPromise = new Promise((resolve,reject)=>{
     function fail(message) {
@@ -343,17 +342,6 @@ async function receive(file) {
 }
 $('pick-app').onclick=()=>$('app-file').click();$('app-file').onchange=e=>receive(e.target.files[0]);
 $('library-add').onclick=$('pick-app').onclick;
-$('try-wifi-scanner').onclick=async()=>{
-  busy=true;controls();result('scanner-result','Opening Wi-Fi Scanner…');
-  try{
-    const reply=await call('run-wifi-scanner',{},90000);
-    if(!reply.opened)throw Error(reply.reply || 'FlipCTL could not open Wi-Fi Scanner.');
-    window.flipperNavigate('/');
-    result('scanner-result','Wi-Fi Scanner opened.');
-    void refreshApps();
-  }catch(e){result('scanner-result',e.message,true);}
-  finally{busy=false;controls();}
-};
 $('try-app').onclick=async()=>{
   let file;
   busy=true;controls();result('app-result','Fetching Hello World…');
@@ -479,7 +467,7 @@ function screenPNG(desktop){
 $('panel-png').onclick=()=>screenPNG(false);$('desktop-png').onclick=()=>screenPNG(true);
 $('zoom').onclick=()=>{zoom=!zoom;$('zoom').setAttribute('aria-pressed',String(zoom));$('device').contentDocument?.body.classList.toggle('zoom',zoom);$('device').contentWindow.focus();};
 async function diskOperation(type,mode,diskName,file){
-  const tool=new Worker(new URL('./kernel-worker.js?v=stock-scan-2',import.meta.url),{type:'module'});
+  const tool=new Worker(new URL('./kernel-worker.js?v=toolbar-1',import.meta.url),{type:'module'});
   try{
     return await new Promise((resolve,reject)=>{
       tool.onerror=e=>reject(Error(e.message));

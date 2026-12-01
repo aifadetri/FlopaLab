@@ -50,8 +50,6 @@ body.emulator {
 .workspace-bar, .emulator .below { display: flex; align-items: center; justify-content: space-between; padding: 10px 13px; gap: 10px; margin: 0; background: #1b1716; }
 .workspace-bar { border-bottom: 1px solid var(--line); }
 .workspace-bar button[aria-pressed=true] { background: #3b281d; border-color: #945735; color: #ffb47c; }
-.emulator #scanner-result:not(:empty) { display: block; padding: 7px 13px; color: var(--muted); font-size: 12px; }
-.emulator #scanner-result[data-error=true] { color: #ffad86; }
 .emulator #screens { display: grid; gap: 0; background: #1b1413; }
 .emulator #screens.dual { grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr); }
 .emulator #screens .machine, .emulator #monitor { position: relative; height: clamp(390px, 40vw, 525px); min-height: 0; border: 0; border-radius: 0; }
