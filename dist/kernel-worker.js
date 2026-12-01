@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Flipper One Lab contributors
 import {createKernel, wispBackend, openDataDisk, bundledBoot} from './vendor/web.mjs';
 import {backupDisk,restoreDisk,cloneDisk,deleteDiskCopy,defaultDisk,validDisk} from './test-disks.js';
-import {importApp,listApps,openApp,listGuestFiles,uploadGuestFile,downloadGuestFile,ensureWifiScanner} from './lab-apps.js?v=scanner-2';
+import {importApp,listApps,openApp,listGuestFiles,uploadGuestFile,downloadGuestFile,ensureWifiScanner} from './lab-apps.js?v=stock-scan-2';
 let vm, dataDisk, saveTimer, saving, desktopSocket, desktopWriter, desktopId = 0, diskName;
 let changes = Promise.resolve(), shuttingDown = false, initialDevices;
 let shell;
@@ -80,6 +80,7 @@ fi`],{user:'root'});
  }
  if(apps)await prepareApps(apps);
  if(graphics)await prepareGraphics(graphics);
+ const virtualWifi=await installVirtualWifi();
  const startup=await vm.exec('/bin/sh',['-ec',`
 alive() { ps -C flipctl -o stat= | grep -qv '^[[:space:]]*Z'; }
 if [ "$1" = refresh ] && alive; then
@@ -88,7 +89,7 @@ if [ "$1" = refresh ] && alive; then
  if alive; then pkill -KILL -x flipctl; fi
 fi
 if ! alive; then nohup /usr/local/bin/start-flipper-web >/tmp/flipctl.log 2>&1 </dev/null & fi
-`,'startup',apps||graphics?'refresh':'resume'],{user:'root'});
+ `,'startup',apps||graphics||virtualWifi?'refresh':'resume'],{user:'root'});
  if(startup.exitCode!==0)throw Error(startup.stderr);
  const devices=await initializeDevices();
  try{await ensureWifiScanner(vm);}
@@ -162,11 +163,32 @@ async function guestState(args, password) {
  if(r.exitCode!==0)throw Error((r.stderr || r.stdout || 'Ошибка виртуального оборудования').trim());
  return JSON.parse(r.stdout.trim().split('\n').at(-1));
 }
+async function installVirtualWifi(){
+ const response=await fetch(asset('./guest/virtual-wifi.so?v=stock-scan-2'));
+ if(!response.ok)throw Error('Could not load the virtual Wi-Fi adapter.');
+ const result=await vm.exec('/bin/sh',['-ec',`
+  library=/usr/local/lib/flopalab/virtual-wifi.so
+  script=/usr/local/bin/start-flipper-web
+  mkdir -p /usr/local/lib/flopalab
+  tmp=$(mktemp /usr/local/lib/flopalab/.virtual-wifi.XXXXXXXX)
+  trap 'rm -f -- "$tmp"' EXIT
+  cat > "$tmp"
+  chmod 644 "$tmp"
+  mv -fT -- "$tmp" "$library"
+  if ! grep -Fq "LD_PRELOAD=$library " "$script"; then
+    sed -i "s@ /usr/bin/flipctl --headless@ LD_PRELOAD=$library /usr/bin/flipctl --headless@" "$script"
+    grep -Fq "LD_PRELOAD=$library " "$script"
+    echo installed
+  fi
+ `],{user:'root',input:new Uint8Array(await response.arrayBuffer())});
+ if(result.exitCode!==0)throw Error(result.stderr || 'Could not configure the virtual Wi-Fi adapter.');
+ return result.stdout.trim()==='installed';
+}
 async function initializeDevices(){
  send('phase',{text:'Connecting virtual hardware'});
  const files = {'flipper-networks':'/usr/local/libexec/flipper-networks','flipper-lab':'/usr/local/sbin/flipper-lab','flipper-lab-http':'/usr/local/libexec/flipper-lab-http','nmcli':'/usr/local/bin/nmcli'};
  for(const [file,path] of Object.entries(files)){
-  const response=await fetch(asset('./guest/'+file+'?v=fixture-subnet-1'));
+  const response=await fetch(asset('./guest/'+file+'?v=stock-scan-2'));
   if(!response.ok)throw Error('Не загрузился компонент стенда '+file);
   const install=await vm.exec('/bin/sh',['-ec','mkdir -p /usr/local/libexec; cat > "$1"; chmod 755 "$1"','install',path],{user:'root',input:new Uint8Array(await response.arrayBuffer())});
   if(install.exitCode!==0)throw Error(install.stderr);

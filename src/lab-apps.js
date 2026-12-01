@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 export const maxAppSize = 128 * 1024 * 1024;
 
-const wifiScannerHash='ed801b4747aa5ee1f1d7ac34835fbb55af8740cff26095c9e440d29a5f8fda16';
+const wifiScannerHash='d87401ae87e65a0323948368f63f677a837b3e00d65e91c54b38fdeee0765006';
+const oldWifiScannerHash='ed801b4747aa5ee1f1d7ac34835fbb55af8740cff26095c9e440d29a5f8fda16';
 const wifiScannerFolder='/home/user/Apps/Network';
 const wifiScannerName='wifi-scanner-aarch64.fap.AppImage';
 const wifiScannerPath=wifiScannerFolder+'/'+wifiScannerName;
 
 async function wifiScannerExample() {
-  const name='wifi-scanner-flopalab-aarch64.fap.AppImage';
+  const name=wifiScannerName;
   const response=await fetch(new URL('./examples/wifi-scanner/'+name,import.meta.url));
-  if(!response.ok)throw Error('Unable to download the FlopaLab Wi-Fi Scanner.');
+  if(!response.ok)throw Error('Unable to download the original Wi-Fi Scanner.');
   const bytes=await response.arrayBuffer();
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-  if(hash!==wifiScannerHash)throw Error('The FlopaLab Wi-Fi Scanner checksum did not match.');
+  if(hash!==wifiScannerHash)throw Error('The original Wi-Fi Scanner checksum did not match.');
   return new File([bytes],wifiScannerName);
 }
 
@@ -22,7 +23,7 @@ export async function ensureWifiScanner(vm) {
   `,'scanner',wifiScannerPath])).split(' ')[0];
   if(current!==wifiScannerHash){
     const file=await wifiScannerExample();
-    if(current)await guestExec(vm,'/bin/sh',['-ec',`
+    if(current && current!==oldWifiScannerHash)await guestExec(vm,'/bin/sh',['-ec',`
       backup="$HOME/.local/share/flopalab/scanner-backups"
       mkdir -p -- "$backup"
       if [ ! -e "$backup/$2.AppImage" ]; then cp -p -- "$1" "$backup/$2.AppImage"; fi
@@ -30,8 +31,12 @@ export async function ensureWifiScanner(vm) {
     await writeGuestFile(vm,wifiScannerFolder,file,undefined,true);
   }
   await guestExec(vm,'/bin/sh',['-ec',`
-    if [ -f "$1" ] && [ "$(sha256sum -- "$1" | cut -d ' ' -f 1)" = "$2" ]; then rm -- "$1"; fi
-  `,'scanner','/home/user/Apps/Local/wifi-scanner-flopalab-aarch64.fap.AppImage',wifiScannerHash]);
+    for path in "$1" "$HOME/.local/share/flopalab/scanner-backups/$2.AppImage"; do
+      if [ -f "$path" ] && [ "$(sha256sum -- "$path" | cut -d ' ' -f 1)" = "$2" ]; then
+        rm -- "$path"
+      fi
+    done
+  `,'scanner','/home/user/Apps/Local/wifi-scanner-flopalab-aarch64.fap.AppImage',oldWifiScannerHash]);
   return wifiScannerPath;
 }
 

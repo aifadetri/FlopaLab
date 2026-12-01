@@ -21,7 +21,7 @@ Run the handheld interface, add a KDE screen, and test ARM64 apps in a persisten
 
 - **Test apps.** Drop an ARM64 AppImage or Flipper script into the browser, then launch it from the Library. **Try Hello World** runs a bundled example.
 - **Keep sessions.** Name, clone, export and restore virtual disks. The Explorer opens guest folders and transfers files. The collapsible terminal gives you a Linux shell.
-- **Build a network.** Save up to 24 isolated test networks per disk. Connect one network each over virtual Wi-Fi, ETH1 and USB Ethernet. Each network has an HTTP fixture for testing. The bundled FlopaLab Wi-Fi Scanner lists the lab's access points and their simulated signal and security.
+- **Build a network.** Save up to 24 isolated test networks per disk. Connect one network each over virtual Wi-Fi, ETH1 and USB Ethernet. Each network has an HTTP fixture for testing. The bundled official Wi-Fi Scanner lists the lab's access points and their simulated signal and security.
 - **Try the ports.** Toggle Ethernet, battery and USB-C charging. In the KDE profile, switch the virtual external display between HDMI and USB-C.
 
 ## What's running
@@ -48,7 +48,7 @@ npm start
 
 Open the [local launcher](http://127.0.0.1:8093/launch.html). The first boot fetches the image chunks it needs. Each profile saves its disk in browser storage. Use **Power off** to flush changes before leaving, and **Download copy** to move a disk between browsers or origins.
 
-Self-hosting details, image sources and the scanner patch are in the [technical notes](docs/technical-notes.md).
+Self-hosting details, image sources and the virtual Wi-Fi adapter are in the [technical notes](docs/technical-notes.md).
 
 ## Credits
 

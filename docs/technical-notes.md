@@ -8,7 +8,7 @@ The local Node server listens on `127.0.0.1:8093`. Set `PORT` to change the port
 
 ## Applications and disks
 
-The standard profiles support panel-compatible ARM64 AppImages and Flipper scripts (`.fap.py`, `.fap.js`, `.fap.lua`, `.fap.sh`) up to 128 MiB. Scripts need a compatible runtime. Imported apps go in `/home/user/Apps/Local`. The network simulator exposes routes through `ip` and virtual access points through `nmcli`. The FlopaLab Scanner bundle uses [this patch](../scripts/flopalab-wifi-scanner.patch) against FlipCTL commit `5339d64a81be377b59731ac206e88ea899e43ca9`.
+The standard profiles support panel-compatible ARM64 AppImages and Flipper scripts (`.fap.py`, `.fap.js`, `.fap.lua`, `.fap.sh`) up to 128 MiB. Scripts need a compatible runtime. Imported apps go in `/home/user/Apps/Local`. The network simulator exposes routes through `ip` and virtual access points through `nmcli`. FlopaLab verifies the original Wi-Fi Scanner AppImage against the catalog SHA-256. A guest-side [adapter](../scripts/guest/virtual-wifi.c) supplies synthetic `nl80211` scan results to that application.
 
 Browser disks use OPFS. The handheld and KDE profiles have separate defaults. Use the Library to create and name copies. Export a disk with **Download copy** and use **Restore copy** to import it as a separate disk.
 
