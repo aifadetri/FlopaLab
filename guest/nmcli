@@ -5,6 +5,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 run=/run/flipper-lab
 ctl=/usr/local/sbin/flipper-lab
 points=$run/access-points
+source /usr/local/libexec/flipper-modem
 read_state() {
   ethernet=0 wifi=off charging=0 battery=0 display=off radio=1 wwan=1 peer=off
   if [[ -r $run/state ]]; then
@@ -16,7 +17,8 @@ read_state() {
   usb=$(cat "$run/attached-usb" 2>/dev/null || true)
   lan_name=$(access_point "$lan" name)
   usb_name=$(access_point "$usb" name)
-  if [[ $ethernet == 1 || $wifi == guest ]]; then
+  modem_read
+  if [[ $ethernet == 1 || $wifi == guest ]] || modem_ready; then
     connectivity=unknown
     if [[ -r $run/connectivity ]]; then read -r connectivity < "$run/connectivity"; fi
   elif [[ $wifi != off || $peer != off || -n $lan || -n $usb ]]; then connectivity=limited; else connectivity=none; fi
@@ -133,9 +135,10 @@ details() {
 }
 device_info() {
   local dev=$1 state=disconnected gateway dns
-  case "$dev" in eth0|wlan0|eth1|flipusb0) ;; *) return 10;; esac
+  case "$dev" in eth0|wlan0|eth1|flipusb0|wwan0) ;; *) return 10;; esac
   if [[ $dev == eth0 && $ethernet == 1 || $dev == wlan0 && $wifi != off ||
         $dev == eth1 && ( $peer == eth1 || -n $lan ) || $dev == flipusb0 && ( $peer == usb || -n $usb ) ]]; then state=connected; fi
+  if [[ $dev == wwan0 ]] && modem_ready; then state=connected; fi
   if [[ $state == connected ]]; then printf 'GENERAL.STATE:100 (connected)\n'; else printf 'GENERAL.STATE:30 (disconnected)\n'; fi
   ip -o -4 addr show "$dev" | awk '{printf "IP4.ADDRESS[%d]:%s\n",NR,$4}'
   ip -o -6 addr show "$dev" scope global | awk '{printf "IP6.ADDRESS[%d]:%s\n",NR,$4}'
@@ -165,23 +168,25 @@ case "${1:-} ${2:-}" in
       *) exit 2;;
     esac;;
   'monitor ')
-    previous="$ethernet $wifi $radio $wwan $connectivity $peer $lan $usb $(stat -c %i "$points" 2>/dev/null || true)"
+    previous="$ethernet $wifi $radio $wwan $connectivity $peer $lan $usb $modem_enabled $modem_data $modem_signal $modem_tech $modem_operator $(stat -c %i "$points" 2>/dev/null || true)"
     while sleep 1; do
       read_state
-      current="$ethernet $wifi $radio $wwan $connectivity $peer $lan $usb $(stat -c %i "$points" 2>/dev/null || true)"
+      current="$ethernet $wifi $radio $wwan $connectivity $peer $lan $usb $modem_enabled $modem_data $modem_signal $modem_tech $modem_operator $(stat -c %i "$points" 2>/dev/null || true)"
       if [[ $previous != "$current" ]]; then echo 'network changed'; previous=$current; fi
     done;;
-  'radio all'|'radio wifi') call_lab radio "$2" "${3:?expected on or off}";;
+  'radio all'|'radio wifi'|'radio wwan') call_lab radio "$2" "${3:?expected on or off}";;
   'device wifi')
     case ${3:-list} in
-      rescan) [[ $radio == 1 ]];;
+      rescan)
+        [[ $radio == 1 ]] || exit 10
+        if [[ -f /run/flopalab-radio/enabled ]]; then call_lab wifi-scan; fi;;
       list) wifi_list;;
       connect) shift 3; connect_wifi "$@";;
       *) exit 2;;
     esac;;
   'device show') device_info "${3:-}";;
   'device '|'device status')
-    if [[ $fields == DEVICE,TYPE ]]; then printf 'eth0:ethernet\neth1:ethernet\nflipusb0:ethernet\nwlan0:wifi\n'; exit; fi
+    if [[ $fields == DEVICE,TYPE ]]; then printf 'eth0:ethernet\neth1:ethernet\nflipusb0:ethernet\nwlan0:wifi\n'; if [[ $modem_enabled == 1 ]]; then device_row wwan0 gsm disconnected '' none; fi; exit; fi
     if [[ $ethernet == 1 ]]; then device_row eth0 ethernet connected Wired "$connectivity"
     else device_row eth0 ethernet disconnected '' none; fi
     if [[ $wifi == off ]]; then device_row wlan0 wifi disconnected '' none
@@ -192,7 +197,14 @@ case "${1:-} ${2:-}" in
     if [[ -n $lan_name ]]; then device_row eth1 ethernet connected "$lan_name" limited
     else device_row eth1 ethernet disconnected '' none; fi
     if [[ -n $usb_name ]]; then device_row flipusb0 ethernet connected "$usb_name" limited
-    else device_row flipusb0 ethernet disconnected '' none; fi;;
+    else device_row flipusb0 ethernet disconnected '' none; fi
+    if [[ $modem_enabled == 1 ]]; then
+      if modem_ready; then
+        local_connectivity=limited
+        if [[ $(cat "$run/uplink-interface" 2>/dev/null) == wwan0 ]]; then local_connectivity=$connectivity; fi
+        device_row wwan0 gsm connected "$modem_operator" "$local_connectivity"
+      else device_row wwan0 gsm disconnected '' none; fi
+    fi;;
   'connection show')
     if [[ ${3:-} == --active ]]; then
       [[ $ethernet != 1 ]] || echo 'eth0:Wired'
@@ -201,6 +213,7 @@ case "${1:-} ${2:-}" in
       [[ $peer != usb ]] || echo 'flipusb0:Laptop USB'
       [[ -z $lan_name ]] || printf 'eth1:%s\n' "$lan_name"
       [[ -z $usb_name ]] || printf 'flipusb0:%s\n' "$usb_name"
+      if modem_ready; then printf 'wwan0:%s\n' "$modem_operator"; fi
     elif [[ -n ${3:-} ]]; then
       if [[ $fields == ipv4.method ]]; then
         if [[ $3 == 'Laptop ETH1' || $3 == 'Laptop USB' || $3 == "$lan_name" || $3 == "$usb_name" ]]; then echo 'ipv4.method:manual'; else echo 'ipv4.method:auto'; fi

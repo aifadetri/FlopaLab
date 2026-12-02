@@ -1,0 +1,123 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+modem_config=/var/lib/flipper-web/modem
+modem_fixture=203.0.113.9
+modem_address=203.0.113.10
+
+modem_read() {
+  modem_enabled=0 modem_data=1 modem_tech=5gnr modem_signal=75 modem_operator='FlopaLab Mobile'
+  if [[ -r $modem_config ]]; then
+    read -r modem_enabled modem_data modem_tech modem_signal modem_operator < "$modem_config"
+  fi
+}
+modem_ready() { [[ $modem_enabled == 1 && $modem_data == 1 && $wwan == 1 && $modem_signal != 0 ]]; }
+modem_status() {
+  local connected=false uplink=false
+  if modem_ready; then connected=true; fi
+  if [[ $(cat "$run/uplink-interface" 2>/dev/null || true) == wwan0 ]]; then uplink=true; fi
+  printf '{"enabled":%s,"data":%s,"technology":"%s","signal":%s,"operator":"%s","registered":%s,"online":%s,"address":"%s"}' \
+    "$([[ $modem_enabled == 1 ]] && echo true || echo false)" "$([[ $modem_data == 1 ]] && echo true || echo false)" \
+    "$modem_tech" "$modem_signal" "$modem_operator" \
+    "$([[ $modem_enabled == 1 && $wwan == 1 && $modem_signal != 0 ]] && echo true || echo false)" \
+    "$uplink" "$([[ $connected == true ]] && echo "$modem_address" || true)"
+}
+bootstrap_modem() {
+  [[ ! -e $run/modem-ready ]] || return 0
+  ip -n "$switch" link add mobile type bridge stp_state 0 forward_delay 0
+  ip -n "$switch" link set mobile up
+  ip link add wwan0 type veth peer name mobile-wire netns "$switch"
+  ip -n "$switch" link set mobile-wire master mobile
+  make_ap modem "$modem_fixture" mobile
+  ip route replace unreachable 203.0.113.8/30 metric 32760
+  provide_class wwan0
+  rm -f /sys/class/net/wwan0/uevent
+  touch /sys/class/net/wwan0/uevent
+  touch "$run/modem-ready"
+}
+configure_modem_link() {
+  local attached=off
+  if [[ $modem_enabled == 1 ]]; then
+    printf 'DEVTYPE=wwan\nINTERFACE=wwan0\n' > /sys/class/net/wwan0/uevent
+  else : > /sys/class/net/wwan0/uevent; fi
+  if modem_ready; then attached=on; fi
+  if [[ $(cat "$run/mobile-link" 2>/dev/null || true) == "$attached" ]]; then return 0; fi
+  if [[ $attached == on ]]; then
+    ip link set wwan0 up
+    ip -n "$switch" link set mobile-wire up
+    ip addr replace "$modem_address/30" dev wwan0
+  else
+    ip addr del "$modem_address/30" dev wwan0 2>/dev/null || true
+    ip -n "$switch" link set mobile-wire down
+    ip link set wwan0 down
+  fi
+  printf '%s\n' "$attached" > "$run/mobile-link"
+}
+modem_set() {
+  [[ $# == 5 && $1 =~ ^[01]$ && $2 =~ ^[01]$ && ( $3 == lte || $3 == 5gnr ) &&
+     $4 =~ ^(0|[1-9][0-9]?|100)$ && $5 =~ ^[A-Za-z0-9][A-Za-z0-9_.\ -]{0,31}$ ]] ||
+    die 'Invalid cellular modem settings.'
+  modem_enabled=$1 modem_data=$2 modem_tech=$3 modem_signal=$4 modem_operator=$5
+  wwan=$modem_enabled
+  configure_net "$ethernet" "$wifi" "$ethernet" "$wifi" 0
+  mkdir -p "${modem_config%/*}"
+  printf '%s %s %s %s %s\n' "$@" > "$modem_config.tmp"
+  mv -f "$modem_config.tmp" "$modem_config"
+  write_state
+}
+modem_cli_init() {
+  run=/run/flipper-lab
+  modem_read
+  wwan=0
+  if [[ -r $run/state ]]; then read -r _ _ _ _ _ _ wwan _ < "$run/state"; fi
+  registered=false bearer='' state=disabled available_tech=''
+  if [[ $wwan == 1 ]]; then
+    state=searching
+    if [[ $modem_signal != 0 ]]; then
+      state=registered registered=true available_tech=$modem_tech
+      if modem_ready; then state=connected bearer='/org/freedesktop/ModemManager1/Bearer/0'; fi
+    fi
+  fi
+}
+modem_mmcli() {
+  modem_cli_init
+  local modem=/org/freedesktop/ModemManager1/Modem/0
+  case "$*" in
+    '-L --output-keyvalue')
+      if [[ $modem_enabled == 1 ]]; then printf 'modem-list.value[1] : %s\n' "$modem"; fi;;
+    '-L')
+      if [[ $modem_enabled == 1 ]]; then printf '%s [FlopaLab] Virtual 5G Modem\n' "$modem"; fi;;
+    '-m 0 -J')
+      [[ $modem_enabled == 1 ]] || return 1
+      printf '{"modem":{"generic":{"model":"FlopaLab Virtual 5G","state":"%s","access-technologies":["%s"],"signal-quality":{"value":"%s"},"bearers":[%s]},"3gpp":{"operator-name":"%s"}}}\n' \
+        "$state" "$available_tech" "$([[ $registered == true ]] && echo "$modem_signal" || echo 0)" "${bearer:+\"$bearer\"}" "$modem_operator";;
+    '-m 0 --output-keyvalue')
+      [[ $modem_enabled == 1 ]] || return 1
+      printf 'modem.generic.signal-quality.value : %s\nmodem.generic.access-technologies : %s\nmodem.generic.state : %s\n' \
+        "$([[ $registered == true ]] && echo "$modem_signal" || echo 0)" "$available_tech" "$state";;
+    '-b 0 -J')
+      [[ $state == connected ]] || return 1
+      local ip
+      ip=$(ip -4 route show default dev wwan0 | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}')
+      if [[ -z $ip ]]; then ip=$modem_address; fi
+      printf '{"bearer":{"status":{"interface":"wwan0"},"ipv4-config":{"address":"%s"}}}\n' "$ip";;
+    *) return 2;;
+  esac
+}
+modem_qmicli() {
+  modem_cli_init
+  [[ $registered == true ]] || return 1
+  case "${!#}" in
+    --nas-get-serving-system)
+      printf "MCC: '001'\nMNC: '01'\n3GPP cell ID: '1001'\nLTE tracking area code: '1'\n";;
+    --nas-get-cell-location-info)
+      printf "Serving Cell ID: '101'\n"
+      if [[ $modem_tech == lte ]]; then printf "EUTRA Absolute RF Channel Number: '1850' (Band 3)\n"; fi;;
+    --nas-get-signal-strength)
+      printf "RSRP: '%s dBm'\nRSRQ: '%s dB'\nSINR: '%s dB'\n" "$((-125 + modem_signal / 2))" "$((-20 + modem_signal / 8))" "$((-5 + modem_signal / 4))";;
+    *) return 2;;
+  esac
+}
+case "${0##*/}" in
+  mmcli) modem_mmcli "$@";;
+  qmicli) modem_qmicli "$@";;
+esac

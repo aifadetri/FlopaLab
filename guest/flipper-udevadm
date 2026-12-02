@@ -1,0 +1,14 @@
+#!/bin/sh
+# Replay the network LED defaults in the virtual guest.
+if [ "$*" = 'trigger --subsystem-match=net --action=add' ] &&
+   [ -d /sys/class/leds/flipper-one:rgb:link ]; then
+  for port in eth0 eth1 wifi; do
+    printf netdev > "/sys/class/leds/flipper-one:rgb:$port/trigger" || exit
+  done
+  printf 0 > /sys/class/leds/flipper-one:rgb:link/brightness || exit
+  printf '0 0 0' > /sys/class/leds/flipper-one:rgb:link/multi_intensity || exit
+  exit 0
+fi
+if [ "$*" = settle ] && [ -d /sys/class/leds/flipper-one:rgb:link ]; then exit 0; fi
+if [ -x /usr/bin/udevadm ]; then exec /usr/bin/udevadm "$@"; fi
+exit 127

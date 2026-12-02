@@ -20,7 +20,7 @@
   }
   /* Photo missing: drop the percentage layout and show the panel on its own at a
      plain 2x, so the view still works. */
-  body.nophoto #photo { display: none; }
+  body.nophoto #photo, body.nophoto #device-leds, body.zoom #device-leds { display: none; }
   body.nophoto #wrap { min-width: 0; min-height: 0; }
   body.nophoto #glow { position: static; width: 512px; height: 288px; }
   body.nophoto #panel, body.nophoto #nosignal {
@@ -44,6 +44,7 @@
     width: auto; height: auto; max-width: 98vw; max-height: calc(92vh - 48px);
     pointer-events: none;
   }
+  #device-leds { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .zone {
     position: absolute; z-index: 3; box-sizing: border-box;
     cursor: pointer; touch-action: none;
@@ -105,6 +106,7 @@
   <canvas id="panel" width="256" height="144"></canvas>
   <div id="nosignal"><span>NO SIGNAL</span></div>
   <img id="photo" src="device.png" alt="">
+  <canvas id="device-leds" width="2048" height="1080" role="img"></canvas>
 </div>
 
 <script src="remote.js"></script>
@@ -184,6 +186,11 @@ flipperStream((grey, x, y, w, h) => blitter.draw(grey, x, y, w, h),
                 stat.textContent = text;
                 document.body.classList.toggle('nosignal', ok === false);
               });
+</script>
+<script type="module">
+  import {createDeviceLeds} from './device-leds.js?v=battery-bars-1';
+  window.flopaSetLeds = createDeviceLeds(document.getElementById('device-leds'));
+  window.flopaSetLeds();
 </script>
 
 <style>#hud{top:16px;left:18px}#wrap{min-width:0;min-height:0}#photo{max-width:98vw;max-height:90vh}.zone:focus-visible{outline:2px solid #ff8200}body{padding:0!important}</style>

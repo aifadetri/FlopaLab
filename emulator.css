@@ -65,7 +65,9 @@ body.emulator {
 .emulator .below { border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
 .emulator .below #frames { white-space: nowrap; }
 .emulator #boot { text-align: center; width: min(435px, 85%); }
-#boot-device { display: block; width: clamp(200px, 23vw, 290px); height: auto; margin: -10px auto 4px; filter: drop-shadow(0 8px 12px #0008); }
+.boot-photo { position: relative; width: clamp(200px, 23vw, 290px); max-width: 100%; margin: -10px auto 4px; filter: drop-shadow(0 8px 12px #0008); }
+#boot-device { display: block; width: 100%; height: auto; }
+#boot-leds { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .emulator #boot-title { letter-spacing: -.045em; font-size: clamp(1.3rem, 3vw, 1.85rem); margin: 0; }
 .emulator #boot-detail { min-height: 0; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .emulator .progress { background: #4b3429; margin-top: 16px; }
@@ -250,17 +252,13 @@ body.emulator {
 .copy-dialog .actions { margin-top: 20px; display: flex; justify-content: flex-end; }
 .emulator .delete-confirm { background: #823f33; border-color: #b9705d; color: #fff1e5; }
 .emulator .network-lab { grid-column: 1 / -1; }
-.network-lab #network-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0 16px; }
+.network-lab #modem-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0 16px; }
 .network-lab label { display: grid; gap: 5px; font-size: 12px; color: #dbc1af; }
 .network-field { display: grid; gap: 5px; }
 .network-lab label.check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
 .network-lab label[hidden] { display: none; }
 .network-lab input:not([type="checkbox"]) { box-sizing: border-box; max-width: 100%; min-width: 0; background: #16110e; border: 1px solid #5c4032; border-radius: 6px; padding: 7px 9px; color: #f5e0ce; font: inherit; }
 .network-lab input[type="checkbox"] { accent-color: #ff8a3a; }
-#networks-list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
-.network-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 10px; background: #211815; border: 1px solid #594033; border-radius: 8px; overflow-wrap: anywhere; }
-.network-row small, .network-row code { display: block; margin-top: 3px; color: #cfaf9b; }
-.network-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 #network-result { display: block; margin-top: 7px; }
 
 .emulator .wordmark { font-family: "Archivo Black", sans-serif; letter-spacing: -.045em; }
@@ -271,3 +269,17 @@ body.emulator {
 .emulator .build-strip dt { color: #ffb37a; }
 .emulator .build-strip dd { margin: 0; }
 .emulator .build-strip code { color: #f7e3d6; font: inherit; }
+
+.scenario-tools { padding: 10px 13px; border-bottom: 1px solid var(--line); background: #211916; }
+.scenario-buttons, #scenario-playback { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#scenario-playback { padding-top: 10px; }
+#scenario-playback strong, #scenario-playback p { width: 100%; }
+#scenario-playback p, #scenario-steps, #scenario-result { color: #d7bcaa; font-size: 12px; line-height: 1.55; }
+#scenario-playback p { margin: 0 0 4px; }
+#scenario-result:empty { display: none; }
+#scenario-result { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+#scenario-result[data-error=true] { color: #ffad99; }
+#scenario-steps { margin: 6px 0 0; padding-left: 21px; }
+#scenario-link { width: 100%; padding: 8px; margin: 5px 0 8px; border: 1px solid #76513b; border-radius: 6px; background: #15100e; color: #fff1e5; }
+#open-scenario-link, #regular-session { color: #ffb078; align-self: center; font-size: 13px; }
+#scenario-copy-result { font-size: 12px; }

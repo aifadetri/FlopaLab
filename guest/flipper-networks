@@ -26,7 +26,7 @@ network_password() {
   printf '%s\n' "${digest%% *}"
 }
 network_create() {
-  local port=$1 name=$2 security=$3 pass id index salt net_port net_security net_name
+  local port=$1 name=$2 security=$3 channel=${4:-1} standard=${5:-n} key=- pass id index salt net_port net_security net_name
   [[ $port == wifi || $port == eth1 || $port == usb ]] || die 'Unknown lab port.'
   [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.\ -]{0,31}$ && $name != *' ' ]] || die 'Use 1–32 letters, numbers, spaces, dots, dashes or underscores.'
   [[ $name != 'Flipper Lab' && $name != 'Flipper Guest' && $name != 'Wired' && $name != 'Laptop ETH1' && $name != 'Laptop USB' ]] || die 'That name is reserved.'
@@ -35,6 +35,10 @@ network_create() {
     local LC_ALL=C
     IFS= read -r pass || die 'Missing test Wi-Fi password.'
     [[ $pass =~ ^[[:print:]]{8,63}$ ]] || die 'Use a test password of 8–63 printable ASCII characters.'
+  fi
+  if [[ $kernel_wifi == 1 && $port == wifi ]]; then
+    radio_validate "$channel" "$standard"
+    if [[ $security == password ]]; then key=$(radio_key "$name" "$pass"); fi
   fi
   mkdir -p "$networks"
   for ((index=1; index<=24; index++)); do
@@ -51,6 +55,14 @@ network_create() {
   fi
   printf '%s %s %s\n' "$port" "$security" "$name" > "$networks/$id/info.tmp"
   mv "$networks/$id/info.tmp" "$networks/$id/info"
+  if [[ $kernel_wifi == 1 && $port == wifi ]]; then
+    (umask 077; printf '%s %s %s
+' "$channel" "$standard" "$key" > "$networks/$id/radio")
+    if ! network_ensure "$id"; then
+      network_remove "$id"
+      die 'Could not start the Wi-Fi access point with these settings.'
+    fi
+  fi
   network_publish
 }
 network_ensure() {
@@ -59,6 +71,7 @@ network_ensure() {
     ip -n "$switch" link add "$id" type bridge stp_state 0 forward_delay 0
   ip -n "$switch" link set "$id" up
   make_ap "$id" "$(network_address "$id" 1)" "$id"
+  if [[ $kernel_wifi == 1 ]]; then radio_custom_ap "$id"; fi
 }
 network_link() {
   local port=$1 next=$2 dev wire previous
@@ -110,6 +123,12 @@ network_leave() {
 network_remove() {
   local id=$1 host pid
   network_leave "$id"
+  if [[ $kernel_wifi == 1 ]]; then
+    clients_stop "$id"
+    radio_stop_ap "$id"
+  elif [[ -f $networks/$id/radio ]] || [[ -d $networks/$id/clients ]]; then
+    die 'Open Kernel Wi-Fi to delete this network.'
+  fi
   host=f1-$id
   if [[ -e /run/netns/$host ]]; then
     while read -r pid; do [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; done < <(ip netns pids "$host")
@@ -117,13 +136,17 @@ network_remove() {
     ip netns del "$host"
   fi
   if ip -n "$switch" link show dev "$id" >/dev/null 2>&1; then ip -n "$switch" link del "$id"; fi
-  rm -f "$networks/$id"/{info,secret}
+  rm -f "$networks/$id"/{info,secret,radio}
+  if [[ -d $networks/$id/clients ]]; then
+    rm -f "$networks/$id/clients"/c[1-4]
+    rmdir "$networks/$id/clients"
+  fi
   rm -f "$run/saved-$id" "$run/manual-$id"
   rmdir "$networks/$id"
   network_publish
 }
 network_status() {
-  local id port security name attached comma='' eth1 usb
+  local id port security name attached channel standard key comma='' eth1 usb
   eth1=$(cat "$run/attached-eth1" 2>/dev/null || true)
   usb=$(cat "$run/attached-usb" 2>/dev/null || true)
   printf '['
@@ -131,8 +154,21 @@ network_status() {
     while read -r id port security name; do
       attached=false
       if [[ $id == "$wifi" || $id == "$eth1" || $id == "$usb" ]]; then attached=true; fi
-      printf '%s{"id":"%s","port":"%s","security":"%s","name":"%s","endpoint":"%s","attached":%s}' \
+      if [[ $port == wifi ]]; then
+        if [[ $kernel_wifi == 1 && ! -f $networks/$id/radio ]]; then continue; fi
+        if [[ $kernel_wifi == 0 && -f $networks/$id/radio ]]; then continue; fi
+      fi
+      printf '%s{"id":"%s","port":"%s","security":"%s","name":"%s","endpoint":"%s","attached":%s' \
         "$comma" "$id" "$port" "$security" "$name" "$(network_address "$id" 1)" "$attached"
+      if [[ $kernel_wifi == 1 ]]; then
+        if [[ -f $networks/$id/radio ]]; then
+          read -r channel standard key < "$networks/$id/radio"
+          printf ',"channel":%s,"standard":"%s"' "$channel" "$standard"
+        fi
+        printf ',"clients":'
+        clients_status "$id"
+      fi
+      printf '}'
       comma=,
     done < "$net_public"
   fi
