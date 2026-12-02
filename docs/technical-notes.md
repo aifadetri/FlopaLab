@@ -8,9 +8,15 @@ The local Node server listens on `127.0.0.1:8093`. Set `PORT` to change the port
 
 ## Applications and disks
 
-The standard profiles support panel-compatible ARM64 AppImages and Flipper scripts (`.fap.py`, `.fap.js`, `.fap.lua`, `.fap.sh`) up to 128 MiB. Scripts need a compatible runtime. Imported apps go in `/home/user/Apps/Local`. The network simulator exposes routes through `ip` and virtual access points through `nmcli`. FlopaLab verifies the original Wi-Fi Scanner AppImage against the catalog SHA-256. A guest-side [adapter](../scripts/guest/virtual-wifi.c) supplies synthetic `nl80211` scan results to that application.
+The standard profiles support panel-compatible ARM64 AppImages and Flipper scripts (`.fap.py`, `.fap.js`, `.fap.lua`, `.fap.sh`) up to 128 MiB. Scripts need a compatible runtime. Imported apps go in `/home/user/Apps/Local`. The guest exposes routes through `ip` and access points through `nmcli`. FlopaLab verifies the original Wi-Fi Scanner AppImage against the catalog SHA-256. **Kernel Wi-Fi** uses Linux mac80211_hwsim and hostapd access points in guest network namespaces so the scanner reads actual guest `nl80211` results. You can select it before boot. **Legacy simulation** uses a guest-side [adapter](../scripts/guest/virtual-wifi.c) for scan results and remains the public default. The Scanner demo selects Kernel Wi-Fi automatically.
 
 Browser disks use OPFS. The handheld and KDE profiles have separate defaults. Use the Library to create and name copies. Export a disk with **Download copy** and use **Restore copy** to import it as a separate disk.
+
+## Scenario format
+
+A share link carries a versioned scenario definition in the URL fragment. GitHub Pages serves the same static app for these links. The runner checks the guest and emulator build fingerprint and starts a temporary copy-on-write disk from the bundled image. The topology captures lab networks, test clients and supported hardware settings. Replay uses a test credential for protected access points. The built-in Scanner demo also opens the app and runs its Scan Again menu action with virtual buttons.
+
+The browser downloads the report ZIP locally. It includes the share URL, a JSON scenario, logs and panel snapshots. Review report contents before sharing.
 
 ## Firmware workbench
 

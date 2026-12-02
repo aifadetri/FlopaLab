@@ -1,0 +1,127 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Sourced by flipper-lab while it holds the hardware lock.
+radio_dir=/run/flopalab-radio
+radio_tools=$radio_dir/tools
+
+radio_run() {
+  PATH="$radio_tools/usr/sbin:$radio_tools/usr/bin:$PATH" \
+    LD_LIBRARY_PATH="$radio_tools/usr/lib/aarch64-linux-gnu" "$@"
+}
+radio_cli() { radio_run wpa_cli -p "$radio_dir/wpa" -i wlan0 "$@"; }
+
+radio_in_namespace() {
+  local namespace=$1
+  shift
+  if [[ -n $namespace ]]; then radio_run ip netns exec "$namespace" "$@"; else radio_run "$@"; fi
+}
+radio_control_ready() {
+  radio_in_namespace "$1" wpa_cli -p "$2" -i "$3" ping 2>/dev/null | grep -Fxq PONG
+}
+radio_start_station() {
+  local namespace=$1 control=$2 iface=$3 pid=$4 log=$5 config=$6 output attempt
+  if radio_control_ready "$namespace" "$control" "$iface"; then return; fi
+  : > "$log"
+  if output=$(radio_in_namespace "$namespace" wpa_supplicant -B -P "$pid" -f "$log" -D nl80211 -i "$iface" -c "$config" 9>&- 2>&1); then
+    for ((attempt=0;attempt<15;++attempt)); do
+      if radio_control_ready "$namespace" "$control" "$iface"; then return; fi
+      sleep .1
+    done
+  fi
+  printf 'Kernel Wi-Fi: station %s failed to start.\n' "$iface" >&2
+  { tail -12 "$log"; printf '%s\n' "$output"; } |
+    sed '/^Successfully initialized wpa_supplicant$/d; /^$/d' >&2
+  return 1
+}
+
+radio_ap() {
+  local iface=$1 bridge=$2 name=$3 mode=$4 channel=$5 phy
+  if ! ip -n "$switch" link show "$iface" >/dev/null 2>&1; then
+    phy=$(radio_run iw dev "$iface" info | awk '$1=="wiphy"{print $2}')
+    [[ -n $phy ]] || die "Cannot find virtual Wi-Fi radio $iface."
+    radio_run iw phy "phy$phy" set netns name "$switch"
+  fi
+  local pid="$radio_dir/$bridge.pid"
+  if [[ -s $pid ]] && kill -0 "$(cat "$pid")" 2>/dev/null; then return; fi
+  cat > "$radio_dir/$bridge.conf" <<CONF
+interface=$iface
+bridge=$bridge
+driver=nl80211
+ssid=$name
+hw_mode=$mode
+channel=$channel
+country_code=US
+CONF
+  if [[ $mode == a ]]; then
+    cat >> "$radio_dir/$bridge.conf" <<'CONF'
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+wpa_passphrase=flopalab-demo
+CONF
+  fi
+  radio_run ip netns exec "$switch" hostapd -B -P "$pid" -f "$radio_dir/$bridge.log" "$radio_dir/$bridge.conf" 9>&- ||
+    die "$(tail -12 "$radio_dir/$bridge.log")"
+}
+
+radio_bootstrap() {
+  local usb=/sys/bus/usb/devices onboard=2-1.1 phy_device
+  phy_device=$(readlink -f /sys/class/net/wlan0/device)
+  [[ -d $phy_device ]] || die 'Kernel Wi-Fi has no station device.'
+  if [[ ! -e $usb/$onboard ]]; then
+    # FlipCTL locates its onboard Wi-Fi at this USB address. Point that
+    # address at the virtual radio so the scanner discovers the real netdev.
+    mkdir -p "$radio_dir"/{usb-upper,usb-work,usb-view}
+    mountpoint -q "$radio_dir/usb-view" ||
+      mount -t overlay -o "lowerdir=$usb,upperdir=$radio_dir/usb-upper,workdir=$radio_dir/usb-work" overlay "$radio_dir/usb-view"
+    ln -sf "$phy_device" "$radio_dir/usb-view/$onboard"
+    mountpoint -q "$usb" || mount --bind "$radio_dir/usb-view" "$usb"
+  fi
+  radio_run iw reg reload
+  radio_run iw reg set US
+  radio_ap wlan1 lab 'Flipper Lab' g 1
+  radio_ap wlan2 guest 'Flipper Guest' a 36
+  ip link set wlan0 up
+  if radio_control_ready "" "$radio_dir/wpa" wlan0; then return; fi
+  cat > "$radio_dir/station.conf" <<'CONF'
+ctrl_interface=/run/flopalab-radio/wpa
+network={
+  ssid="Flipper Lab"
+  scan_freq=2412
+  key_mgmt=NONE
+  disabled=1
+}
+network={
+  ssid="Flipper Guest"
+  scan_freq=5180
+  psk="flopalab-demo"
+  disabled=1
+}
+CONF
+  radio_start_station "" "$radio_dir/wpa" wlan0 "$radio_dir/wpa.pid" "$radio_dir/wpa.log" "$radio_dir/station.conf"
+}
+
+radio_station() {
+  local wanted=$1 id name channel standard key net_port net_security net_name
+  case $wanted in
+    off) radio_cli disconnect | grep -Fxq OK; return;;
+    lab) id=0; name='Flipper Lab';;
+    guest) id=1; name='Flipper Guest';;
+    *)
+      network_id "$wanted" && network_read "$wanted" && [[ -f $networks/$wanted/radio ]] ||
+        die 'This Wi-Fi network needs radio settings.'
+      read -r channel standard key < "$networks/$wanted/radio"
+      name=$net_name
+      id=$(radio_station_add "$name" "$key" "$channel") || return;;
+  esac
+  radio_cli select_network "$id" | grep -Fxq OK || die 'The Wi-Fi station rejected the access point.'
+  local attempt status
+  for ((attempt=0; attempt<40; ++attempt)); do
+    status=$(radio_cli status)
+    if grep -Fxq 'wpa_state=COMPLETED' <<< "$status" && grep -Fxq "ssid=$name" <<< "$status"; then return; fi
+    sleep .2
+  done
+  printf 'Could not associate with %s.\n' "$name" >&2
+  tail -6 "$radio_dir/wpa.log" | sed '/^Successfully initialized wpa_supplicant$/d' >&2
+  return 1
+}

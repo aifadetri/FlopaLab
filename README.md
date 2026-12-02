@@ -6,7 +6,7 @@
 
 Run the handheld interface, add a KDE screen, and test ARM64 apps in a persistent Linux workspace.
 
-[**Launch FlopaLab**](https://aifadetri.github.io/FlopaLab/launch.html) · [Run locally](#run-locally) · [Explore the lab](#explore-the-lab)
+[**Launch FlopaLab**](https://aifadetri.github.io/FlopaLab/launch.html) · [Run locally](#run-locally) · [Explore the lab](#explore-the-lab) · [Share scenarios](#share-scenarios-and-bug-reports)
 
 </div>
 
@@ -21,8 +21,21 @@ Run the handheld interface, add a KDE screen, and test ARM64 apps in a persisten
 
 - **Test apps.** Drop an ARM64 AppImage or Flipper script into the browser, then launch it from the Library. **Try Hello World** runs a bundled example.
 - **Keep sessions.** Name, clone, export and restore virtual disks. The Explorer opens guest folders and transfers files. The collapsible terminal gives you a Linux shell.
-- **Build a network.** Save up to 24 isolated test networks per disk. Connect one network each over virtual Wi-Fi, ETH1 and USB Ethernet. Each network has an HTTP fixture for testing. The bundled official Wi-Fi Scanner lists the lab's access points and their simulated signal and security.
-- **Try the ports.** Toggle Ethernet, battery and USB-C charging. In the KDE profile, switch the virtual external display between HDMI and USB-C.
+- **Build a network.** Open **Network Lab** to arrange virtual access points and wired segments, then connect a network over Wi-Fi, ETH1 or USB Ethernet. Kernel Wi-Fi supports 2.4 and 5 GHz test access points and virtual clients with HTTP, ICMP and UDP traffic. The official Wi-Fi Scanner reads the guest kernel’s scan results in this mode.
+- **Try the ports.** Toggle Ethernet, battery and USB-C charging and see their status on the handheld LEDs. Configure the virtual 5G/LTE modem. In the KDE profile, switch the virtual external display between HDMI and USB-C.
+
+## Share scenarios and bug reports
+
+1. Launch **Flipper** or **Flipper + KDE** and open **Network Lab**.
+2. Set up the lab topology and click **Share scenario → Copy link**. The link carries the emulator profile, the current build, and the lab topology. Protected networks use a test password when replayed.
+3. Open the link in a new tab and click **Run scenario**. The replay starts on a clean temporary disk. Apps and files on your personal disk stay in your regular session.
+4. Click **Export bug report** after reproducing the behavior. The ZIP contains a Markdown report, the scenario definition, build information, FlipCTL and network logs, and available panel PNGs.
+
+[**Open the Wi-Fi Scanner demo**](https://aifadetri.github.io/FlopaLab/#scenario=eyJ2ZXJzaW9uIjoxLCJidWlsZCI6ImRjYTMzM2NlYTFiYWYzNWMiLCJraW5kIjoic2Nhbm5lci1yZWZyZXNoIiwicHJvZmlsZSI6ImZsaXBwZXIiLCJlbmdpbmUiOiJrZXJuZWwiLCJoYXJkd2FyZSI6eyJldGhlcm5ldCI6dHJ1ZSwid2lmaSI6Im9mZiIsInBlZXIiOiJvZmYiLCJjaGFyZ2luZyI6ZmFsc2UsImJhdHRlcnkiOjc1LCJkaXNwbGF5Ijoib2ZmIn0sIm5ldHdvcmtzIjpbeyJuYW1lIjoiRmxvcGEgRGVtbyAyNCIsInBvcnQiOiJ3aWZpIiwic2VjdXJpdHkiOiJvcGVuIiwiY2hhbm5lbCI6Niwic3RhbmRhcmQiOiJuIiwiYXR0YWNoZWQiOmZhbHNlLCJjbGllbnRzIjpbXX0seyJuYW1lIjoiRmxvcGEgRGVtbyA1IiwicG9ydCI6IndpZmkiLCJzZWN1cml0eSI6InBhc3N3b3JkIiwiY2hhbm5lbCI6NDQsInN0YW5kYXJkIjoiYWMiLCJhdHRhY2hlZCI6ZmFsc2UsImNsaWVudHMiOltdfV19) and click **Run scenario**. The original Scanner first sees **Flopa Demo 24**, an open 2.4 GHz access point on channel 6. The runner adds **Flopa Demo 5**, a WPA2 access point on channel 44, then selects **Actions → Scan Again** on the handheld. It checks the kernel results and includes before and after frames in the report. You can also generate a fresh demo link with **Wi-Fi Scanner demo** on the emulator page.
+
+| Before adding the 5 GHz access point | After Scan Again |
+| --- | --- |
+| ![Wi-Fi Scanner showing Flopa Demo 24](docs/screenshots/scanner-before.png) | ![Wi-Fi Scanner showing Flopa Demo 24 and Flopa Demo 5](docs/screenshots/scanner-after.png) |
 
 ## What's running
 
@@ -32,7 +45,7 @@ Run the handheld interface, add a KDE screen, and test ARM64 apps in a persisten
 | Guest | Debian **13** on ARM64 · Linux **`7.3.4+`** with [unkernel](https://github.com/pithings/unkernel) |
 | External desktop | KDE Plasma **6.3** · [noVNC](https://github.com/novnc/noVNC) |
 
-The lab models Wi-Fi discovery and association. Over-the-air 802.11 capture and physical interfaces require hardware. The [firmware workbench](https://aifadetri.github.io/FlopaLab/firmware.html) uses a separate ARM64 runtime for importing official images.
+Kernel Wi-Fi runs on Linux mac80211_hwsim. The 5G/LTE modem models connectivity and signal status. Physical radio behavior and real hardware ports require a device. The [firmware workbench](https://aifadetri.github.io/FlopaLab/firmware.html) uses a separate ARM64 runtime for importing official images.
 
 ## Run locally
 

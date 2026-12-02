@@ -1,0 +1,93 @@
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+index 0a82876ae..587a5e7e1 100644
+--- a/arch/wasm/configs/kw_defconfig
++++ b/arch/wasm/configs/kw_defconfig
+@@ -92,11 +92,9 @@ CONFIG_KWVSOCK=y
+ CONFIG_BT=y
+ CONFIG_BT_KWBT=y
+ # CONFIG_IPV6 is not set
+-# CONFIG_WIRELESS is not set
+ # CONFIG_ETHTOOL_NETLINK is not set
+ CONFIG_DEVTMPFS=y
+ CONFIG_DEVTMPFS_MOUNT=y
+-# CONFIG_FW_LOADER is not set
+ # CONFIG_ALLOW_DEV_COREDUMP is not set
+ # loop devices on demand through /dev/loop-control (8 up front cost 760 KiB)
+ CONFIG_BLK_DEV_LOOP=y
+@@ -112,7 +110,6 @@ CONFIG_TUN=y
+ # a link into a network namespace (containers, ip netns)
+ CONFIG_VETH=y
+ # CONFIG_ETHERNET is not set
+-# CONFIG_WLAN is not set
+ CONFIG_KWNET=y
+ # kwinput: keyboard and mouse as evdev devices when the host has a display
+ CONFIG_INPUT=y
+@@ -268,3 +265,10 @@ CONFIG_MAGIC_SYSRQ=y
+ # CONFIG_SECTION_MISMATCH_WARN_ONLY is not set
+ # CONFIG_RUNTIME_TESTING_MENU is not set
+ # CONFIG_DEBUG_MISC is not set
++
++# FlopaLab virtual Wi-Fi radios.
++CONFIG_WIRELESS=y
++CONFIG_WLAN=y
++CONFIG_CFG80211=y
++CONFIG_MAC80211=y
++CONFIG_MAC80211_HWSIM=y
+diff --git a/certs/system_certificates.S b/certs/system_certificates.S
+index 003e25d4a..ece0d3405 100644
+--- a/certs/system_certificates.S
++++ b/certs/system_certificates.S
+@@ -2,7 +2,11 @@
+ #include <linux/export.h>
+ #include <linux/init.h>
+ 
++#ifdef __wasm__
++	.section .init.rodata,"",@
++#else
+ 	__INITRODATA
++#endif
+ 
+ 	.align 8
+ 	.globl system_certificate_list
+@@ -13,6 +17,13 @@ __module_cert_start:
+ __module_cert_end:
+ 	.incbin "certs/x509_certificate_list"
+ __cert_list_end:
++#ifdef __wasm__
++	.size system_certificate_list, __cert_list_end - __cert_list_start
++	.size __cert_list_start, __cert_list_end - __cert_list_start
++	.size __cert_list_end, 0
++	.size __module_cert_start, __module_cert_end - __module_cert_start
++	.size __module_cert_end, 0
++#endif
+ 
+ #ifdef CONFIG_SYSTEM_EXTRA_CERTIFICATE
+ 	.globl system_extra_cert
+@@ -44,3 +55,8 @@ module_cert_size:
+ #else
+ 	.long __module_cert_end - __module_cert_start
+ #endif
++
++#ifdef __wasm__
++	.size system_certificate_list_size, __SIZEOF_LONG__
++	.size module_cert_size, __SIZEOF_LONG__
++#endif
+diff --git a/drivers/net/wireless/virtual/mac80211_hwsim_main.c b/drivers/net/wireless/virtual/mac80211_hwsim_main.c
+index b9446577f..fb19b8791 100644
+--- a/drivers/net/wireless/virtual/mac80211_hwsim_main.c
++++ b/drivers/net/wireless/virtual/mac80211_hwsim_main.c
+@@ -2087,6 +2087,14 @@ static int mac80211_hwsim_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 				  struct ieee80211_sta *sta,
+ 				  struct ieee80211_key_conf *key)
+ {
++	/*
++	 * Let mac80211 size and encrypt skbs in its software path on
++	 * Wasm. Its bridged TCP fast path can leave insufficient space
++	 * for the MIC when hwsim emulates hardware key offload.
++	 */
++	if (IS_ENABLED(CONFIG_WASM))
++		return 1;
++
+ 	switch (key->cipher) {
+ 	case WLAN_CIPHER_SUITE_CCMP:
+ 	case WLAN_CIPHER_SUITE_CCMP_256:

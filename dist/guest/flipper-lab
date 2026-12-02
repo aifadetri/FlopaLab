@@ -9,9 +9,17 @@ state=$run/state
 pub=$run/class
 umask 022
 source /usr/local/libexec/flipper-networks
+source /usr/local/libexec/flipper-modem
+kernel_wifi=0
+if [[ -f /run/flopalab-radio/enabled ]]; then
+  kernel_wifi=1
+  source /usr/local/libexec/flipper-radio
+  source /usr/local/libexec/flipper-radio-project
+fi
 
 state_read() {
-  ethernet=1 wifi=off charging=0 battery=75 display=off radio=1 wwan=1 peer=off
+  modem_read
+  ethernet=1 wifi=off charging=0 battery=75 display=off radio=1 wwan=$modem_enabled peer=off
   if [[ -f $state ]]; then
     read -r ethernet wifi charging battery display radio wwan peer < "$state"
     peer=${peer:-off}
@@ -26,13 +34,27 @@ status() {
   local e=false c=false catalogue=off
   [[ $ethernet != 1 ]] || e=true
   [[ $charging != 1 ]] || c=true
-  if [[ $ethernet == 1 || $wifi == guest ]]; then
+  if [[ $ethernet == 1 || $wifi == guest ]] || modem_ready; then
     catalogue=unknown
     if [[ -r $run/connectivity ]]; then read -r catalogue < "$run/connectivity" || catalogue=unknown; fi
   fi
   printf '{"ethernet":%s,"wifi":"%s","charging":%s,"battery":%d,"display":"%s","peer":"%s","catalogue":"%s","networks":' "$e" "$wifi" "$c" "$battery" "$display" "$peer" "$catalogue"
   network_status
+  if [[ $kernel_wifi == 1 ]]; then printf ',"wifiBackend":"kernel"'; fi
+  printf ',"modem":'
+  modem_status
+  local battery_power=0 usb_power=0
+  if [[ -r /sys/class/power_supply/BAT0/power_now ]]; then read -r battery_power < /sys/class/power_supply/BAT0/power_now; fi
+  if [[ -r /sys/class/power_supply/USB/power_now ]]; then read -r usb_power < /sys/class/power_supply/USB/power_now; fi
+  printf ',"leds":{"links":{"eth0":%s,"eth1":%s,"wifi":%s},"batteryMicrowatts":%d,"inputMicrowatts":%d}' \
+    "$(carrier end0)" "$(carrier eth1)" "$(carrier wlan0)" "$battery_power" "$usb_power"
   printf '}\n'
+}
+carrier() {
+  local value=0
+  if { read -r value < "/sys/class/net/$1/carrier"; } 2>/dev/null && [[ $value == 1 ]]; then
+    printf true
+  else printf false; fi
 }
 # Distinct namespaces keep each fixture reachable only on its own access network.
 make_ap() {
@@ -98,16 +120,19 @@ bootstrap() {
       ip -n "$switch" link add "$bridge" type bridge stp_state 0 forward_delay 0
     ip -n "$switch" link set "$bridge" up
   done
-  for name in eth0 wlan0; do
-    [[ $name == eth0 ]] && peer=wire || peer=air
+  for name in end0 wlan0; do
+    [[ $name != wlan0 || $kernel_wifi == 0 ]] || continue
+    [[ $name == end0 ]] && peer=wire || peer=air
     if ! ip link show dev "$name" >/dev/null 2>&1; then
       ip link add "$name" type veth peer name "$peer" netns "$switch"
+      if [[ $name == end0 ]]; then ip link property add dev end0 altname eth0; fi
     fi
     ip link set "$name" up
   done
   ip -n "$switch" link set wire master wired
   make_ap lab 192.0.2.1 lab
   make_ap guest 198.51.100.1 guest
+  if [[ $kernel_wifi == 1 ]]; then radio_bootstrap; fi
   # Traps prevent a request for an unplugged lab fixture leaking into the WAN.
   for net in 192.0.2.0/30 198.51.100.0/30 "$network_subnet"; do
     ip route replace unreachable "$net" metric 32760
@@ -115,9 +140,14 @@ bootstrap() {
   mkdir -p "$run/upper" "$run/work" "$pub"
   mountpoint -q "$pub" || mount -t overlay -o "lowerdir=/sys/class,upperdir=$run/upper,workdir=$run/work" overlay "$pub"
   mountpoint -q /sys/class || mount --bind "$pub" /sys/class
-  provide_class eth0
-  provide_class wlan0
-  mkdir -p /sys/class/net/wlan0/wireless /sys/class/power_supply/{BAT0,USB}
+  # The hardware names its primary port end0, while the lab uses ETH0 as its label.
+  provide_class end0
+  [[ -e /sys/class/net/eth0 ]] || ln -s end0 /sys/class/net/eth0
+  if [[ $kernel_wifi == 0 ]]; then
+    provide_class wlan0
+    mkdir -p /sys/class/net/wlan0/wireless
+  fi
+  mkdir -p /sys/class/power_supply/{BAT0,USB}
   printf 'Battery\n' > /sys/class/power_supply/BAT0/type
   printf 'USB\n' > /sys/class/power_supply/USB/type
   touch "$run/ready"
@@ -160,13 +190,21 @@ configure_laptop() {
 configure_net() {
   local old_e=$1 old_w=$2 new_e=$3 new_w=$4 first=$5 wan oldwan addr gw bridge
   read -r addr gw < "$run/lease"
-  oldwan=none
-  if [[ $old_e == 1 ]]; then oldwan=eth0; elif [[ $old_w == guest ]]; then oldwan=wlan0; fi
+  oldwan=$(cat "$run/uplink-interface" 2>/dev/null || echo none)
+  if [[ $modem_enabled == 1 || -e $run/modem-ready ]]; then
+    bootstrap_modem
+    configure_modem_link
+  fi
   wan=none
-  if [[ $new_e == 1 ]]; then wan=eth0; elif [[ $new_w == guest ]]; then wan=wlan0; fi
+  if [[ $new_e == 1 ]]; then wan=end0
+  elif [[ $new_w == guest ]]; then wan=wlan0
+  elif modem_ready; then wan=wwan0; fi
+  if [[ $kernel_wifi == 1 && ( $first == 1 || $new_w != "$old_w" ) ]]; then
+    radio_station "$new_w"
+  fi
   if [[ $first == 1 || $wan != "$oldwan" ]]; then
     local dev
-    for dev in eth0 wlan0; do
+    for dev in end0 wlan0 wwan0; do
       ip route del default via "$gw" dev "$dev" 2>/dev/null || true
       ip addr del "$addr" dev "$dev" 2>/dev/null || true
     done
@@ -177,8 +215,10 @@ configure_net() {
     if [[ $new_e == 1 ]]; then ip -n "$switch" link set wire up; else ip -n "$switch" link set wire down; fi
   fi
   if [[ $first == 1 || $new_w != "$old_w" ]]; then
-    ip -n "$switch" link set air down
-    ip -n "$switch" link set air nomaster
+    if [[ $kernel_wifi == 0 ]]; then
+      ip -n "$switch" link set air down
+      ip -n "$switch" link set air nomaster
+    fi
     ip addr del 192.0.2.2/30 dev wlan0 2>/dev/null || true
     ip addr del 198.51.100.2/30 dev wlan0 2>/dev/null || true
     if network_id "$old_w"; then ip addr del "$(network_address "$old_w" 2)/30" dev wlan0 2>/dev/null || true; fi
@@ -189,16 +229,17 @@ configure_net() {
         guest) ip addr add 198.51.100.2/30 dev wlan0;;
         *) ip addr add "$(network_address "$new_w" 2)/30" dev wlan0;;
       esac
-      ip -n "$switch" link set air master "$new_w" up
+      if [[ $kernel_wifi == 0 ]]; then ip -n "$switch" link set air master "$new_w" up; fi
       touch "$run/saved-$new_w"
     fi
   fi
   if [[ $wan != none && ( $first == 1 || $wan != "$oldwan" ) ]]; then
-    [[ $wan == eth0 ]] && bridge=wired || bridge=guest
+    case "$wan" in end0) bridge=wired;; wlan0) bridge=guest;; wwan0) bridge=mobile;; esac
     ip -n "$switch" link set uplink master "$bridge" up
     ip addr replace "$addr" dev "$wan"
     ip route replace default via "$gw" dev "$wan" src "${addr%/*}"
   fi
+  printf '%s\n' "$wan" > "$run/uplink-interface"
   if [[ $first == 1 || $wan != "$oldwan" ]]; then
     # Check the actual app catalogue once per upstream change. A late reply
     # from an unplugged port cannot promote the new connection to 'full'.
@@ -263,7 +304,7 @@ queue_display() {
 }
 power() {
   local level=$1 plugged=$2 dir=/sys/class/power_supply/BAT0
-  local current=-125000 label=Discharging seconds_empty seconds_full
+  local current=-125000 label=Discharging seconds_empty seconds_full input_power=0
   if [[ $plugged == 1 ]]; then
     if ((level == 100)); then current=0; label=Full; else current=1000000; label=Charging; fi
   elif ((level == 0)); then current=0; fi
@@ -284,6 +325,8 @@ power() {
   printf 'Good\n' > "$dir/health"
   printf '1\n' > "$dir/present"
   printf '%s\n' "$plugged" > /sys/class/power_supply/USB/online
+  if [[ $plugged == 1 ]]; then input_power=$((962500 + current * 77 / 10)); fi
+  printf '%s\n' "$input_power" > /sys/class/power_supply/USB/power_now
   printf 'POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=%s\nPOWER_SUPPLY_CAPACITY=%s\nPOWER_SUPPLY_VOLTAGE_NOW=7700000\nPOWER_SUPPLY_CURRENT_NOW=%s\n' "$label" "$level" "$current" > "$dir/uevent"
   printf 'POWER_SUPPLY_NAME=USB\nPOWER_SUPPLY_TYPE=USB\nPOWER_SUPPLY_ONLINE=%s\n' "$plugged" > /sys/class/power_supply/USB/uevent
 }
@@ -303,6 +346,7 @@ tick() {
 die() { echo "$*" >&2; exit 2; }
 case ${1:-} in
   status) status; exit;;
+  wifi-scan-dump) [[ $kernel_wifi == 1 ]] || die 'Kernel Wi-Fi is unavailable.'; radio_run iw dev wlan0 scan dump; exit;;
   clock) while sleep 30; do "$self" tick || exit; done;;
 esac
 [[ $(id -u) == 0 ]] || die 'root required'
@@ -322,7 +366,10 @@ case ${1:-} in
     [[ $p == off || $p == eth1 || $p == usb ]] || die 'invalid test laptop port'
     bootstrap
     bootstrap_laptop
-    [[ -r $net_public ]] || network_publish
+    if [[ ! -r $net_public ]]; then
+      network_publish
+      if [[ $kernel_wifi == 1 ]]; then radio_restore_networks; fi
+    fi
     first=0; [[ -e $state && ! -e $run/network-updating ]] || first=1
     touch "$run/network-updating"
     configure_net "$ethernet" "$wifi" "$e" "$w" "$first"
@@ -346,7 +393,28 @@ case ${1:-} in
     fi
     status
     ;;
-  network-add) [[ $# == 4 ]] || die 'Expected port, name and security.'; network_create "$2" "$3" "$4"; status;;
+  modem-set) modem_set "${@:2}"; status;;
+  wifi-scan) [[ $kernel_wifi == 1 && $radio == 1 ]] || die 'Wi-Fi radio is off.'; radio_run iw dev wlan0 scan >/dev/null;;
+  network-add)
+    [[ $# == 4 || $# == 6 ]] || die 'Expected port, name and security.'
+    network_create "${@:2}"; status;;
+  network-edit)
+    [[ $kernel_wifi == 1 && $# == 6 ]] || die 'Open Kernel Wi-Fi to edit radio settings.'
+    radio_edit "${@:2}"; status;;
+  client-add)
+    [[ $kernel_wifi == 1 && $# == 5 ]] || die 'Open Kernel Wi-Fi to add clients.'
+    client_create "${@:2}"; status;;
+  client-remove|client-send|client-capture)
+    [[ $kernel_wifi == 1 ]] && client_valid "${2:-}" "${3:-}" || die 'Choose a saved client.'
+    if [[ $1 == client-remove ]]; then
+      client_stop "$2" "$3"
+      rm -f "$networks/$2/clients/$3"
+      status
+    else
+      client_configure "$2" "$3"
+      if [[ $1 == client-send ]]; then client_send "$2" "$3" >&2; status
+      else client_capture "$2" "$3"; fi
+    fi;;
   network-join) [[ $# == 2 ]] || die 'Expected network ID.'; network_join "$2"; status;;
   network-leave) [[ $# == 2 ]] || die 'Expected network ID.'; network_leave "$2"; status;;
   network-remove) [[ $# == 2 ]] || die 'Expected network ID.'; network_remove "$2"; status;;
@@ -357,13 +425,14 @@ case ${1:-} in
     wifi=$2
     write_state;;
   radio)
-    [[ $2 == wifi || $2 == all ]] && [[ $3 == on || $3 == off ]] || die 'invalid radio'
-    if [[ $3 == on ]]; then radio=1; else radio=0; fi
-    if [[ $2 == all ]]; then wwan=$radio; fi
-    if [[ $radio == 0 ]]; then
-      configure_net "$ethernet" "$wifi" "$ethernet" off 0
-      wifi=off
-    fi
+    [[ $2 == wifi || $2 == wwan || $2 == all ]] && [[ $3 == on || $3 == off ]] || die 'invalid radio'
+    if [[ $3 == on ]]; then enabled=1; else enabled=0; fi
+    if [[ $2 != wwan ]]; then radio=$enabled; fi
+    if [[ $2 != wifi ]]; then wwan=$enabled; fi
+    next_wifi=$wifi
+    if [[ $radio == 0 ]]; then next_wifi=off; fi
+    configure_net "$ethernet" "$wifi" "$ethernet" "$next_wifi" 0
+    wifi=$next_wifi
     write_state;;
   forget)
     if network_id "$2"; then network_leave "$2"; rm -f "$run/saved-$2" "$run/manual-$2"; exit; fi

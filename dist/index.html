@@ -7,7 +7,8 @@
   <title>FlopaLab by @aifadetri · Emulator</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="vendor/xterm.css">
-  <link rel="stylesheet" href="emulator.css">
+  <link rel="stylesheet" href="emulator.css?v=scenario-1">
+  <link rel="stylesheet" href="network-lab.css?v=3">
 </head>
 <body class="emulator">
   <header class="top shell">
@@ -67,6 +68,7 @@
         <nav class="view-switch" aria-label="Handheld view">
           <button id="home" aria-pressed="true" disabled>Device</button>
           <button id="apps" aria-pressed="false" disabled>App catalog</button>
+          <button id="open-network-lab" disabled aria-pressed="false" aria-controls="network-lab">Network Lab</button>
         </nav>
         <div class="quick-actions">
           <button id="show-library" aria-controls="library" aria-expanded="true" hidden>Workspace</button>
@@ -74,10 +76,25 @@
           <button id="terminal" aria-expanded="false" aria-controls="console" disabled>Terminal</button>
         </div>
       </div>
+      <section class="scenario-tools" aria-label="Scenario tools">
+        <div class="scenario-buttons">
+          <button id="share-scenario" type="button" disabled>Share scenario</button>
+          <button id="scanner-demo" type="button">Wi-Fi Scanner demo</button>
+          <button id="export-report" type="button" disabled>Export bug report</button>
+        </div>
+        <div id="scenario-playback" hidden>
+          <strong id="scenario-title"></strong>
+          <p id="scenario-description"></p>
+          <button id="run-scenario" class="primary" type="button">Run scenario</button>
+          <a id="regular-session" href="./?view=network" data-leave>Open regular session</a>
+        </div>
+        <output id="scenario-result" aria-live="polite"></output>
+        <ol id="scenario-steps" aria-label="Scenario progress" hidden></ol>
+      </section>
       <section id="screens" aria-label="Emulator displays">
         <section class="machine" id="handheld" aria-label="Handheld display">
           <div id="boot">
-            <img id="boot-device" src="device.png" width="2048" height="1080" alt="">
+            <div class="boot-photo"><img id="boot-device" src="device.png" width="2048" height="1080" alt=""><canvas id="boot-leds" width="2048" height="1080" aria-hidden="true"></canvas></div>
             <h2 id="boot-title">Power on your Flipper</h2>
             <p id="boot-detail">Start Linux to activate the handheld.</p>
             <div class="progress"><div id="bar"></div></div>
@@ -91,6 +108,54 @@
         </section>
       </section>
       <div class="below"><span>Use the device buttons or your keyboard.</span><span id="frames">256 × 144</span></div>
+      <section id="network-lab" class="network-lab" aria-labelledby="topology-title" hidden>
+        <div class="topology-header">
+          <div><h2 id="topology-title">Network Lab</h2><p id="topology-status"></p></div>
+          <div class="actions">
+            <label class="topology-engine">Wi-Fi engine
+              <select id="wifi-engine" aria-describedby="topology-engine-note">
+                <option value="kernel">Kernel Wi-Fi</option>
+                <option value="legacy">Legacy simulation</option>
+              </select>
+            </label>
+            <button id="reset-topology" type="button">Reset layout</button>
+            <button id="new-network" type="button" class="primary" aria-expanded="false" aria-controls="network-form">+ New network</button>
+          </div>
+        </div>
+        <div class="topology-workspace">
+          <div class="topology-scroll" tabindex="0" role="region" aria-label="Network topology">
+            <div id="topology-board">
+              <canvas id="topology-links" aria-hidden="true"></canvas>
+              <div id="topology-nodes"></div>
+            </div>
+          </div>
+          <aside class="topology-inspector" aria-label="Network inspector">
+            <div id="topology-inspect"></div>
+            <fieldset id="network-controls" disabled aria-label="Network settings">
+          <form id="network-form" hidden>
+            <label>Network name<input name="ssid" required maxlength="32" placeholder="Office Lab" autocomplete="off"></label>
+            <div class="network-field"><label for="network-port">Interface</label><select id="network-port" name="port"><option value="wifi">Wi-Fi · wlan0</option><option value="eth1">ETH1 · eth1</option><option value="usb">USB Ethernet · flipusb0</option></select></div>
+            <div class="topology-radio-settings" id="topology-radio-settings" hidden>
+              <label>Band<select name="band"><option value="2">2.4 GHz</option><option value="5">5 GHz</option></select></label>
+              <label>Channel<select name="channel"></select></label>
+              <label>Standard<select name="standard"></select></label>
+            </div>
+            <label class="check"><input type="checkbox" name="protected">Require Wi-Fi password</label>
+            <label id="network-create-secret" hidden>Test password<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="63"></label>
+            <button class="primary" type="submit">Create network</button>
+          </form>
+              <div id="topology-actions"></div>
+            </fieldset>
+            <output id="network-result" aria-live="polite"></output>
+          </aside>
+        </div>
+        <div class="topology-footer">
+          <span id="topology-engine-note">Power off the session to switch engines.</span>
+          <span><i class="legend-line live"></i> Connected</span>
+          <span><i class="legend-line"></i> Available link</span>
+          <span class="topology-tip">Drag nodes to arrange · Shift + arrows to move</span>
+        </div>
+      </section>
     </div>
     <details id="console">
       <summary>Linux terminal <span id="shell-status" role="status">Powered off</span></summary>
@@ -124,18 +189,19 @@
         </fieldset>
       </details>
       <details class="tool-card drawer network-lab">
-        <summary>Network lab</summary>
-        <fieldset id="network-controls" disabled aria-label="Network lab">
-          <p>Create isolated test networks for this disk. Wi-Fi passwords simulate joining an access point. The Ethernet uplink still handles internet access.</p>
-          <form id="network-form">
-            <label>Network name<input name="ssid" required maxlength="32" placeholder="Office Lab" autocomplete="off"></label>
-            <div class="network-field"><label for="network-port">Interface</label><select id="network-port" name="port"><option value="wifi">Wi-Fi · wlan0</option><option value="eth1">ETH1 · eth1</option><option value="usb">USB Ethernet · flipusb0</option></select></div>
-            <label class="check"><input type="checkbox" name="protected">Require Wi-Fi password</label>
-            <label id="network-create-secret" hidden>Test password<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="63"></label>
-            <button type="submit">Create network</button>
+        <summary>5G / LTE modem</summary>
+        <fieldset id="modem-controls" disabled aria-label="5G modem settings">
+          <p>Simulate a mobile operator. Mobile data becomes the internet uplink when wired Ethernet and internet Wi‑Fi are disconnected.</p>
+          <form id="modem-form">
+            <label class="check"><input type="checkbox" name="enabled">Modem attached</label>
+            <label class="check"><input type="checkbox" name="data" checked>Mobile data</label>
+            <label>Operator<input name="operator" required maxlength="32" value="FlopaLab Mobile" autocomplete="off"></label>
+            <div class="network-field"><label for="modem-technology">Network type</label><select name="technology" id="modem-technology"><option value="5gnr">5G NR</option><option value="lte">LTE</option></select></div>
+            <label>Signal <output id="modem-level">75%</output><input name="signal" type="range" min="0" max="100" value="75" aria-label="Mobile signal"></label>
+            <button type="submit">Apply modem settings</button>
           </form>
-          <ul id="networks-list" aria-label="Lab networks"></ul>
-          <output id="network-result" aria-live="polite"></output>
+          <p id="modem-link" aria-live="polite">Modem detached</p>
+          <output id="modem-result" aria-live="polite"></output>
         </fieldset>
       </details>
       <details class="tool-card drawer">
@@ -149,6 +215,18 @@
       </div>
     </div>
   </main>
+  <dialog class="copy-dialog" id="share-scenario-dialog" aria-labelledby="share-scenario-title">
+    <h2 id="share-scenario-title">Share scenario</h2>
+    <p id="share-scenario-note"></p>
+    <label for="scenario-link">Scenario link</label>
+    <input id="scenario-link" readonly type="url">
+    <output id="scenario-copy-result" aria-live="polite"></output>
+    <div class="actions">
+      <form method="dialog"><button>Close</button></form>
+      <button id="copy-scenario-link" type="button">Copy link</button>
+      <a id="open-scenario-link" target="_blank" rel="noopener">Open scenario ↗</a>
+    </div>
+  </dialog>
   <dialog class="copy-dialog" id="new-copy" aria-labelledby="new-copy-title">
     <form method="dialog">
       <h2 id="new-copy-title">New copy</h2>
@@ -166,6 +244,6 @@
       <div class="actions"><button value="cancel" autofocus>Cancel</button><button class="delete-confirm" value="delete">Delete copy</button></div>
     </form>
   </dialog>
-  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=toolbar-1');</script>
+  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=scenario-1');</script>
 </body>
 </html>

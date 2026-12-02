@@ -1,0 +1,288 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Per-network hwsim access points and clients. The hardware controller holds its lock.
+
+radio_key() {
+  local ssid=$1 pass=$2
+  printf '%s' "$pass" | python3 -c 'import hashlib,sys; print(hashlib.pbkdf2_hmac("sha1",sys.stdin.buffer.read(),sys.argv[1].encode(),4096,32).hex())' "$ssid"
+}
+radio_validate() {
+  case "$1:$2" in
+    1:legacy|6:legacy|11:legacy|1:n|6:n|11:n|1:ax|6:ax|11:ax) ;;
+    36:legacy|40:legacy|44:legacy|48:legacy|36:n|40:n|44:n|48:n|36:ac|40:ac|44:ac|48:ac|36:ax|40:ax|44:ax|48:ax) ;;
+    *) die 'Choose a compatible Wi-Fi standard and channel.';;
+  esac
+}
+radio_create() {
+  local logical=$1 iface=$2 namespace=$3 sequence=0 phy
+  if ip -n "$namespace" link show "$iface" >/dev/null 2>&1; then return; fi
+  if [[ -f $radio_dir/radio-sequence ]]; then read -r sequence < "$radio_dir/radio-sequence"; fi
+  sequence=$((sequence + 1))
+  printf '%s\n' "$sequence" > "$radio_dir/radio-sequence"
+  # A fresh sysfs name avoids a stale overlay handle when a radio is replaced.
+  phy="$logical-$sequence"
+  python3 /usr/local/libexec/flipper-hwsim.py add "$phy" || return
+  if ! radio_run iw phy "$phy" interface add "$iface" type managed ||
+     ! radio_run iw phy "$phy" set netns name "$namespace"; then
+    python3 /usr/local/libexec/flipper-hwsim.py remove "$phy"
+    return 1
+  fi
+  printf '%s\n' "$phy" > "$radio_dir/phy-$logical"
+}
+radio_remove() {
+  local namespace=$1 logical=$2 phy
+  if [[ -e /run/netns/$namespace && -f $radio_dir/phy-$logical ]]; then
+    read -r phy < "$radio_dir/phy-$logical"
+    ip netns exec "$namespace" python3 /usr/local/libexec/flipper-hwsim.py remove "$phy" || return
+    rm -f "$radio_dir/phy-$logical"
+  fi
+}
+radio_config_security() {
+  local key=$1
+  [[ $key != - ]] || return 0
+  printf 'wpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_psk=%s\n' "$key"
+}
+radio_custom_ap() {
+  local id=$1 phy="fw$1" iface="apw$1" channel standard key mode=g
+  local net_port net_security net_name
+  network_read "$id" || return
+  [[ $net_port == wifi && -f $networks/$id/radio ]] || return 0
+  local pid="$radio_dir/$id.pid"
+  if [[ -s $pid ]] && kill -0 "$(cat "$pid")" 2>/dev/null; then return; fi
+  read -r channel standard key < "$networks/$id/radio"
+  if ((channel >= 36)); then mode=a; fi
+  radio_create "$phy" "$iface" "$switch" || return
+  (
+    umask 077
+    printf 'interface=%s\nbridge=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\ncountry_code=US\n' "$iface" "$id" "$net_name" "$mode" "$channel"
+    if [[ $standard != legacy ]]; then printf 'ieee80211n=1\nwmm_enabled=1\n'; fi
+    if [[ $standard == ac || ( $standard == ax && $mode == a ) ]]; then printf 'ieee80211ac=1\n'; fi
+    if [[ $standard == ax ]]; then printf 'ieee80211ax=1\n'; fi
+    radio_config_security "$key"
+  ) > "$radio_dir/$id.conf"
+  radio_run ip netns exec "$switch" hostapd -B -P "$pid" -f "$radio_dir/$id.log" "$radio_dir/$id.conf" 9>&- ||
+    { tail -12 "$radio_dir/$id.log" >&2; return 1; }
+  local attempt
+  for ((attempt=0;attempt<20;++attempt)); do
+    if ip -n "$switch" link show "$iface" | grep -q 'LOWER_UP'; then return; fi
+    sleep .15
+  done
+  tail -12 "$radio_dir/$id.log" >&2
+  return 1
+}
+radio_stop_ap() {
+  local id=$1 pid="$radio_dir/$1.pid"
+  [[ -s $pid ]] && kill "$(cat "$pid")" 2>/dev/null || true
+  radio_remove "$switch" "fw$id" || true
+  rm -f "$pid" "$radio_dir/$id.conf"
+}
+radio_frequency() {
+  local channel=$1
+  if ((channel >= 36)); then echo "$((5000+5*channel))"; else echo "$((2407+5*channel))"; fi
+}
+radio_station_add() {
+  local name=$1 key=$2 channel=$3 index previous ssid
+  if [[ -s $radio_dir/custom-index ]]; then
+    read -r previous < "$radio_dir/custom-index"
+  fi
+  index=$(radio_cli add_network)
+  [[ $index =~ ^[0-9]+$ ]] || die 'Could not create a station profile.'
+  ssid=$(printf %s "$name" | od -An -v -tx1 | tr -d '[:space:]')
+  radio_cli set_network "$index" ssid "$ssid" | grep -Fxq OK || die 'Invalid station SSID.'
+  radio_cli set_network "$index" scan_freq "$(radio_frequency "$channel")" | grep -Fxq OK || die 'Invalid station frequency.'
+  if [[ $key == - ]]; then
+    radio_cli set_network "$index" key_mgmt NONE | grep -Fxq OK || die 'Could not configure an open station.'
+  else
+    radio_cli set_network "$index" key_mgmt WPA-PSK | grep -Fxq OK || die 'Could not configure WPA2.'
+    printf '%s' "$key" | python3 -c '
+import socket, sys, tempfile
+with tempfile.TemporaryDirectory(dir="/run") as tmp, socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as ctrl:
+    ctrl.bind(tmp+"/control")
+    ctrl.settimeout(3)
+    ctrl.connect(sys.argv[1])
+    ctrl.send(b"SET_NETWORK "+sys.argv[2].encode()+b" psk "+sys.stdin.buffer.read())
+    if ctrl.recv(128).strip()!=b"OK":
+        sys.exit("Could not configure station encryption.")
+' "$radio_dir/wpa/wlan0" "$index" || return 1
+  fi
+  if [[ -n ${previous:-} ]]; then radio_cli remove_network "$previous" >/dev/null; fi
+  printf '%s\n' "$index" > "$radio_dir/custom-index"
+  printf '%s\n' "$index"
+}
+radio_restore_networks() {
+  local id port security name
+  while read -r id port security name; do
+    if [[ $port == wifi && -f $networks/$id/radio ]]; then network_ensure "$id"; fi
+  done < "$net_public"
+}
+
+client_valid() { network_id "$1" && [[ ${2:-} =~ ^c[1-4]$ && -f $networks/$1/clients/$2 ]]; }
+client_address() { printf '172.30.%d.%d' "${1#net}" "$2"; }
+client_configure() {
+  local id=$1 client=$2 ns="f1-$1-$2" iface="cl$2"
+  local net_port net_security net_name channel standard key
+  network_read "$id"
+  if [[ -f $radio_dir/$id-$client.ready && -e /run/netns/$ns ]]; then return; fi
+  network_ensure "$id"
+  local service
+  service=$(client_address "$id" 1)
+  ip -n "f1-$id" addr replace "$service/24" dev station
+  if ! ip netns exec "f1-$id" ss -H -ltn "src $service and sport = :8080" | grep -q .; then
+    ip netns exec "f1-$id" "$bb" nc -lk -s "$service" -p 8080 -e /usr/local/libexec/flipper-lab-http "$id" 9>&- </dev/null >/dev/null 2>&1 &
+  fi
+  [[ -e /run/netns/$ns ]] || ip netns add "$ns"
+  ip -n "$ns" link set lo up
+  if [[ $net_port == wifi ]]; then
+    [[ -f $networks/$id/radio ]] || die 'This Wi-Fi network needs radio settings.'
+    read -r channel standard key < "$networks/$id/radio"
+    radio_create "fc$id-$client" "$iface" "$ns" || return
+    local control="$radio_dir/$id-$client"
+    if ! radio_control_ready "$ns" "$control" "$iface"; then
+      (
+        umask 077
+        printf 'ctrl_interface=%s/%s-%s\nnetwork={\n  ssid="%s"\n  scan_freq=%s\n' "$radio_dir" "$id" "$client" "$net_name" "$(radio_frequency "$channel")"
+        if [[ $key == - ]]; then printf '  key_mgmt=NONE\n'; else printf '  psk=%s\n' "$key"; fi
+        printf '}\n'
+      ) > "$radio_dir/$id-$client.conf"
+      radio_start_station "$ns" "$control" "$iface" "$control.pid" "$control.log" "$control.conf" || return
+    fi
+    local attempt
+    for ((attempt=0;attempt<40;++attempt)); do
+      if radio_run ip netns exec "$ns" wpa_cli -p "$radio_dir/$id-$client" -i "$iface" status | grep -Fxq wpa_state=COMPLETED; then break; fi
+      sleep .2
+    done
+    if ((attempt == 40)); then
+      printf 'Client could not associate with %s.\n' "$net_name" >&2
+      tail -6 "$control.log" | sed '/^Successfully initialized wpa_supplicant$/d' >&2
+      return 1
+    fi
+  else
+    if ! ip -n "$ns" link show "$iface" >/dev/null 2>&1; then
+      ip -n "$switch" link add "$id-$client" type veth peer name "$iface" netns "$ns"
+      ip -n "$switch" link set "$id-$client" master "$id" up
+    fi
+    ip -n "$ns" link set "$iface" up
+  fi
+  ip -n "$ns" address replace "$(client_address "$id" "$((10+${client#c}))")/24" dev "$iface"
+  touch "$radio_dir/$id-$client.ready"
+}
+client_stop() {
+  local id=$1 client=$2 ns="f1-$1-$2" pid
+  if [[ -e /run/netns/$ns ]]; then
+    while read -r pid; do [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; done < <(ip netns pids "$ns")
+    radio_remove "$ns" "fc$id-$client" || true
+    ip netns del "$ns"
+  fi
+  rm -f "$radio_dir/$id-$client."{pid,conf,ready}
+}
+clients_stop() {
+  local id=$1 file
+  for file in "$networks/$id/clients"/c[1-4]; do
+    [[ -f $file ]] || continue
+    client_stop "$id" "${file##*/}"
+  done
+}
+client_create() {
+  local id=$1 name=$2 protocol=$3 count=$4 index client
+  network_id "$id" && [[ -f $networks/$id/info ]] || die 'Select a saved network.'
+  [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.\ -]{0,31}$ ]] || die 'Enter a valid client name.'
+  [[ $protocol == http || $protocol == icmp || $protocol == udp ]] || die 'Invalid traffic type.'
+  [[ $count =~ ^([1-9]|1[0-2])$ ]] || die 'Choose between 1 and 12 requests.'
+  mkdir -p "$networks/$id/clients"
+  [[ $(find "$networks" -path '*/clients/c[1-4]' -type f | wc -l) -lt 12 ]] || die 'This disk already has 12 lab clients.'
+  for index in {1..4}; do
+    if [[ ! -f $networks/$id/clients/c$index ]]; then client=c$index; break; fi
+  done
+  [[ -n ${client:-} ]] || die 'This network already has four lab clients.'
+  printf '%s %s %s\n' "$protocol" "$count" "$name" > "$networks/$id/clients/$client"
+  if ! client_configure "$id" "$client"; then
+    client_stop "$id" "$client"
+    rm -f "$networks/$id/clients/$client"
+    die 'Could not connect the test client.'
+  fi
+}
+client_send() {
+  local id=$1 client=$2 protocol count name
+  read -r protocol count name < "$networks/$id/clients/$client"
+  ip netns exec "f1-$id-$client" python3 /usr/local/libexec/flipper-traffic.py "$protocol" "$count" "$(client_address "$id" 1)"
+}
+client_capture() (
+  local id=$1 client=$2 file log pid rc=0 attempt
+  file=$(mktemp "$radio_dir/capture.XXXXXXXX")
+  log="$file.log"
+  : > "$log"
+  trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi; rm -f "$file" "$log"' EXIT
+  radio_run ip netns exec "f1-$id" timeout -s INT 6 tcpdump -Z root -ni station -s 256 -c 100 -U -w "$file" "ip and net $(client_address "$id" 0)/24" > /dev/null 2>"$log" 9>&- &
+  pid=$!
+  for ((attempt=0;attempt<20;++attempt)); do
+    if grep -q 'listening on' "$log"; then break; fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep .1
+  done
+  if ! grep -q 'listening on' "$log"; then cat "$log" >&2; return 1; fi
+  client_send "$id" "$client" >&2 || return
+  wait "$pid" || rc=$?
+  pid=
+  [[ $rc == 0 || $rc == 124 ]] || { cat "$log" >&2; return 1; }
+  [[ $(wc -c < "$file") -gt 24 ]] || { echo 'No lab packets were recorded.' >&2; return 1; }
+  printf 'PCAP '; base64 -w0 "$file"; printf '\n'
+  radio_run tcpdump -Z root -tnr "$file"
+)
+clients_status() {
+  local id=$1 file name protocol count sep='' connected
+  printf '['
+  for file in "$networks/$id/clients"/c[1-4]; do
+    [[ -f $file ]] || continue
+    read -r protocol count name < "$file"
+    connected=false
+    [[ ! -f $radio_dir/$id-${file##*/}.ready ]] || connected=true
+    printf '%s{"id":"%s","name":"%s","protocol":"%s","count":%s,"ip":"%s","connected":%s}' "$sep" "${file##*/}" "$name" "$protocol" "$count" "$(client_address "$id" "$((10+${file##*c}))")" "$connected"
+    sep=,
+  done
+  printf ']'
+}
+
+radio_edit() {
+  local id=$1 name=$2 security=$3 channel=$4 standard=$5 pass key=- salt other temp
+  local net_port net_security net_name
+  network_id "$id" && network_read "$id" && [[ $net_port == wifi && -f $networks/$id/radio ]] || die 'Choose a Wi-Fi access point.'
+  [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.\ -]{0,31}$ && $name != *' ' ]] || die 'Enter a valid SSID.'
+  [[ $name != 'Flipper Lab' && $name != 'Flipper Guest' && $name != 'Wired' && $name != 'Laptop ETH1' && $name != 'Laptop USB' ]] || die 'That name is reserved.'
+  for other in "$networks"/net*/info; do
+    [[ -f $other && $other != "$networks/$id/info" ]] || continue
+    network_read "$(basename "$(dirname "$other")")"
+    [[ $name != "$net_name" ]] || die 'A lab network already uses this name.'
+  done
+  radio_validate "$channel" "$standard"
+  if [[ $security == password ]]; then
+    IFS= read -r pass || die 'Enter the test password.'
+    local LC_ALL=C
+    [[ $pass =~ ^[[:print:]]{8,63}$ ]] || die 'Use a test password of 8–63 printable ASCII characters.'
+    key=$(radio_key "$name" "$pass")
+  elif [[ $security != open ]]; then die 'Invalid Wi-Fi protection.'; fi
+  temp=$(mktemp -d "$radio_dir/edit.XXXXXXXX")
+  cp -p "$networks/$id/"{info,radio} "$temp/"
+  if [[ -f $networks/$id/secret ]]; then cp -p "$networks/$id/secret" "$temp/"; fi
+  network_leave "$id"
+  clients_stop "$id"
+  radio_stop_ap "$id"
+  printf 'wifi %s %s
+' "$security" "$name" > "$networks/$id/info"
+  (umask 077; printf '%s %s %s
+' "$channel" "$standard" "$key" > "$networks/$id/radio")
+  if [[ $security == password ]]; then
+    read -r salt < /proc/sys/kernel/random/uuid
+    (umask 077; printf '%s %s
+' "$salt" "$(network_password "$salt" "$pass")" > "$networks/$id/secret")
+  else rm -f "$networks/$id/secret"; fi
+  if ! network_ensure "$id"; then
+    radio_stop_ap "$id"
+    rm -f "$networks/$id/secret"
+    cp -p "$temp/"* "$networks/$id/"
+    network_ensure "$id" || true
+    rm -rf "$temp"
+    die 'Settings could not be applied. Previous settings restored.'
+  fi
+  rm -rf "$temp"
+  network_publish
+}
