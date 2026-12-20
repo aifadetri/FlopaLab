@@ -12,6 +12,10 @@ Run the handheld interface, add a KDE screen, and test ARM64 apps in a persisten
 
 [![FlopaLab's pixel-art launcher showing handheld and KDE profiles](docs/screenshots/launcher.webp)](https://aifadetri.github.io/FlopaLab/launch.html)
 
+## What’s new · December 20, 2026
+
+FlipCTL build 24 brings animated home screens to Basic and KDE, animated menu icons, and live battery updates. [Open the MCU display](https://aifadetri.github.io/FlopaLab/?view=mcu) to see the animated scene from firmware 0.2.0. Select **Device** to return to your running Linux session.
+
 ## Explore the lab
 
 | Handheld | Handheld + KDE |
@@ -31,7 +35,7 @@ Run the handheld interface, add a KDE screen, and test ARM64 apps in a persisten
 3. Open the link in a new tab and click **Run scenario**. The replay starts on a clean temporary disk. Apps and files on your personal disk stay in your regular session.
 4. Click **Export bug report** after reproducing the behavior. The ZIP contains a Markdown report, the scenario definition, build information, FlipCTL and network logs, and available panel PNGs.
 
-[**Open the Wi-Fi Scanner demo**](https://aifadetri.github.io/FlopaLab/#scenario=eyJ2ZXJzaW9uIjoxLCJidWlsZCI6ImRjYTMzM2NlYTFiYWYzNWMiLCJraW5kIjoic2Nhbm5lci1yZWZyZXNoIiwicHJvZmlsZSI6ImZsaXBwZXIiLCJlbmdpbmUiOiJrZXJuZWwiLCJoYXJkd2FyZSI6eyJldGhlcm5ldCI6dHJ1ZSwid2lmaSI6Im9mZiIsInBlZXIiOiJvZmYiLCJjaGFyZ2luZyI6ZmFsc2UsImJhdHRlcnkiOjc1LCJkaXNwbGF5Ijoib2ZmIn0sIm5ldHdvcmtzIjpbeyJuYW1lIjoiRmxvcGEgRGVtbyAyNCIsInBvcnQiOiJ3aWZpIiwic2VjdXJpdHkiOiJvcGVuIiwiY2hhbm5lbCI6Niwic3RhbmRhcmQiOiJuIiwiYXR0YWNoZWQiOmZhbHNlLCJjbGllbnRzIjpbXX0seyJuYW1lIjoiRmxvcGEgRGVtbyA1IiwicG9ydCI6IndpZmkiLCJzZWN1cml0eSI6InBhc3N3b3JkIiwiY2hhbm5lbCI6NDQsInN0YW5kYXJkIjoiYWMiLCJhdHRhY2hlZCI6ZmFsc2UsImNsaWVudHMiOltdfV19) and click **Run scenario**. The original Scanner first sees **Flopa Demo 24**, an open 2.4 GHz access point on channel 6. The runner adds **Flopa Demo 5**, a WPA2 access point on channel 44, then selects **Actions → Scan Again** on the handheld. It checks the kernel results and includes before and after frames in the report. You can also generate a fresh demo link with **Wi-Fi Scanner demo** on the emulator page.
+[**Open the Wi-Fi Scanner demo**](https://aifadetri.github.io/FlopaLab/#scenario=eyJ2ZXJzaW9uIjoxLCJidWlsZCI6ImY4ZWU3ZWIxZTYzZjk1N2IiLCJraW5kIjoic2Nhbm5lci1yZWZyZXNoIiwicHJvZmlsZSI6ImZsaXBwZXIiLCJlbmdpbmUiOiJrZXJuZWwiLCJoYXJkd2FyZSI6eyJldGhlcm5ldCI6dHJ1ZSwid2lmaSI6Im9mZiIsInBlZXIiOiJvZmYiLCJjaGFyZ2luZyI6ZmFsc2UsImJhdHRlcnkiOjc1LCJkaXNwbGF5Ijoib2ZmIn0sIm5ldHdvcmtzIjpbeyJuYW1lIjoiRmxvcGEgRGVtbyAyNCIsInBvcnQiOiJ3aWZpIiwic2VjdXJpdHkiOiJvcGVuIiwiY2hhbm5lbCI6Niwic3RhbmRhcmQiOiJuIiwiYXR0YWNoZWQiOmZhbHNlLCJjbGllbnRzIjpbXX0seyJuYW1lIjoiRmxvcGEgRGVtbyA1IiwicG9ydCI6IndpZmkiLCJzZWN1cml0eSI6InBhc3N3b3JkIiwiY2hhbm5lbCI6NDQsInN0YW5kYXJkIjoiYWMiLCJhdHRhY2hlZCI6ZmFsc2UsImNsaWVudHMiOltdfV19) and click **Run scenario**. The original Scanner first sees **Flopa Demo 24**, an open 2.4 GHz access point on channel 6. The runner adds **Flopa Demo 5**, a WPA2 access point on channel 44, then selects **Actions → Scan Again** on the handheld. It checks the kernel results and includes before and after frames in the report. You can also generate a fresh demo link with **Wi-Fi Scanner demo** on the emulator page.
 
 | Before adding the 5 GHz access point | After Scan Again |
 | --- | --- |
@@ -41,9 +45,12 @@ Run the handheld interface, add a KDE screen, and test ARM64 apps in a persisten
 
 | Component | Build |
 | --- | --- |
-| FlipCTL | ospack **862** · commit [`a8efa4a`](https://github.com/flipperdevices/flipctl-slint/commit/a8efa4a2ab1607baaf0c097d92298a5f65e96ddf) |
+| FlipCTL | ARM64 build [**24**](scripts/flipctl-24.json) · commit [`ceb82ca`](https://github.com/flipperdevices/flipctl/commit/ceb82ca910dfde87e036ad14f31a4ff5ef318909) |
+| MCU display | [0.2.0](https://github.com/flipperdevices/flipperone-mcu-firmware/releases/tag/0.2.0) · WebAssembly scene renderer with simulated controls and boot screens |
 | Guest | Debian **13** on ARM64 · Linux **`7.3.4+`** with [unkernel](https://github.com/pithings/unkernel) |
 | External desktop | KDE Plasma **6.3** · [noVNC](https://github.com/novnc/noVNC) |
+
+Choose **MCU** to see the low-power home screen, even before starting Linux. When Linux is running, **Device** returns to the current session. Hold the left or right arrow to swim. **X**, **C** and **V** open the simulated Help, Power and Settings panels. The regular handheld profile uses the Basic home screen and KDE uses the Desktop home screen.
 
 Kernel Wi-Fi runs on Linux mac80211_hwsim. The 5G/LTE modem models connectivity and signal status. Physical radio behavior and real hardware ports require a device. The [firmware workbench](https://aifadetri.github.io/FlopaLab/firmware.html) uses a separate ARM64 runtime for importing official images.
 

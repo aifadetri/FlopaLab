@@ -2,10 +2,11 @@ import {cp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 await mkdir('dist/vendor',{recursive:true});
 await cp('node_modules/unkernel/dist','dist/vendor',{recursive:true});
-for(const f of ['main.js','kernel-worker.js','lab-apps.js','test-disks.js','explorer.js','device-leds.js','network-lab.js','network-lab.css','scenario.js','scenario-archive.js'])await cp('src/'+f,'dist/'+f);
+for(const f of ['main.js','mcu.js','kernel-worker.js','lab-apps.js','test-disks.js','explorer.js','device-leds.js','network-lab.js','network-lab.css','scenario.js','scenario-archive.js'])await cp('src/'+f,'dist/'+f);
 for(const f of ['LICENSE','LICENSE-MIT','THIRD-PARTY.md'])await cp('node_modules/unkernel/'+f,'dist/vendor/'+f);
 
 const scenarioInputs = [
+  'assets/flipctl-24.tar.gz','guest/flipctl-profile.so','mcu.js','mcu/display.wasm','remote.js',
   'assets/disk.json', 'assets/kde/disk.json', 'vendor/unkernel.wasm', 'vendor/unkernel-wifi.wasm',
   'main.js','kernel-worker.js','scenario.js','lab-apps.js','guest/flipper-radio','guest/flipper-radio-project',
   'guest/flipper-networks','guest/flipper-lab','guest/flipper-hwsim.py','guest/wifi-userland-capture.tar.gz',

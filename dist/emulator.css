@@ -283,3 +283,10 @@ body.emulator {
 #scenario-link { width: 100%; padding: 8px; margin: 5px 0 8px; border: 1px solid #76513b; border-radius: 6px; background: #15100e; color: #fff1e5; }
 #open-scenario-link, #regular-session { color: #ffb078; align-self: center; font-size: 13px; }
 #scenario-copy-result { font-size: 12px; }
+
+#boot-panel { position:absolute; left:33.94%; top:28.89%; width:28.76%; height:30.65%; image-rendering:pixelated; }
+.emulator #boot:has(#boot-panel:not([hidden])) {width:min(97%, 800px, 76vh)}
+.emulator #boot-panel:not([hidden]) {display:block}
+.emulator #boot:has(#boot-panel:not([hidden])) .boot-photo {width:min(99%, 690px, 68vh, 37vw);margin:0 auto}
+.emulator #boot .progress,.emulator #boot .download-row {max-width:435px;margin-inline:auto}
+.workspace-bar,.view-switch {flex-wrap:wrap}

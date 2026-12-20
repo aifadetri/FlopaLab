@@ -34,12 +34,13 @@
       </section>
       <section class="about-card">
         <h2>How it runs</h2>
-        <p>Both profiles run Debian 13 ARM64 with Linux <code>7.3.4+</code> and FlipCTL from ospack build 862 (<code>a8efa4a</code>) through unkernel. The KDE profile runs Plasma 6.3 in the same guest and displays it through noVNC. Guest internet uses a Wisp relay.</p>
+        <p>Both profiles run Debian 13 ARM64 with Linux <code>7.3.4+</code> and FlipCTL build 24 (<code>ceb82ca</code>) through unkernel. The KDE profile runs Plasma 6.3 in the same guest and displays it through noVNC. Guest internet uses a Wisp relay.</p>
       </section>
       <section class="about-card full" id="credits">
         <h2>Source and credits</h2>
+        <p>The MCU tab runs the display scene and fonts from <a href="https://github.com/flipperdevices/flipperone-mcu-firmware/releases/tag/0.2.0">MCU firmware 0.2.0</a> in WebAssembly. Startup, controls, temperature and power are simulated. The RP2350 firmware image and hardware diagnostics do not run in this mode. <a href="mcu/NOTICE.txt">MCU credits</a></p>
         <p>This community project is independent of Flipper Devices. The lab models selected hardware interfaces. Physical radio, GPIO and USB analysis require hardware.</p>
-        <p><a href="https://github.com/aifadetri/FlopaLab">FlopaLab source</a> · <a href="https://github.com/flipperdevices/flipctl-slint">FlipCTL</a> · <a href="https://github.com/flipperdevices/flipctl-apps">App catalog</a> · <a href="https://github.com/pithings/unkernel">unkernel</a> · <a href="vendor/noVNC-LICENSE.txt">noVNC license</a> · <a href="vendor/xterm-LICENSE">xterm.js license</a></p>
+        <p><a href="https://github.com/aifadetri/FlopaLab">FlopaLab source</a> · <a href="https://github.com/flipperdevices/flipctl">FlipCTL</a> · <a href="https://github.com/flipperdevices/flipctl-apps">App catalog</a> · <a href="https://github.com/pithings/unkernel">unkernel</a> · <a href="vendor/noVNC-LICENSE.txt">noVNC license</a> · <a href="vendor/xterm-LICENSE">xterm.js license</a></p>
         <p><a href="examples/hello/LICENSE">Hello World license</a> · <a href="examples/hello/THIRD-PARTY-LICENSES.md">Hello World dependencies</a> · <a href="firmware/RAMFS-SOURCES.txt">Firmware loader sources</a></p>
       </section>
     </div>

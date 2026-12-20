@@ -150,6 +150,25 @@ bootstrap() {
   mkdir -p /sys/class/power_supply/{BAT0,USB}
   printf 'Battery\n' > /sys/class/power_supply/BAT0/type
   printf 'USB\n' > /sys/class/power_supply/USB/type
+  # Virtual sensors exposed to the idle widgets in FlipCTL build 24.
+  local adc=/sys/class/power_supply/bq257xx-charger zone=/sys/class/thermal/thermal_zone_flopalab
+  mkdir -p "$adc" "$zone"
+  ln -sfn ../BAT0/current_now "$adc/current_now"
+  ln -sfn ../BAT0/voltage_now "$adc/voltage_now"
+  echo package-thermal >"$zone/type"
+  # Read-only MCU version for Settings > About. No firmware upload interface.
+  local platform=/sys/bus/platform/devices
+  if [[ -d $platform ]]; then
+    mkdir -p "$run"/{platform,platform-store,platform-work}
+    if mount -t overlay -o "lowerdir=$platform,upperdir=$run/platform-store,workdir=$run/platform-work" overlay "$run/platform" &&
+        mount --bind "$run/platform" "$platform"; then
+      local mcu="$platform/flipper-one-fw-update.flopalab"
+      mkdir -p "$mcu"
+      echo '0.2.0 (display sim)' >"$mcu/firmware_version"
+      echo 'A' >"$mcu/boot_slot"
+      echo 'Virtual' >"$mcu/boot_type"
+    fi
+  fi
   touch "$run/ready"
 }
 bootstrap_laptop() {
@@ -327,8 +346,19 @@ power() {
   printf '%s\n' "$plugged" > /sys/class/power_supply/USB/online
   if [[ $plugged == 1 ]]; then input_power=$((962500 + current * 77 / 10)); fi
   printf '%s\n' "$input_power" > /sys/class/power_supply/USB/power_now
-  printf 'POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=%s\nPOWER_SUPPLY_CAPACITY=%s\nPOWER_SUPPLY_VOLTAGE_NOW=7700000\nPOWER_SUPPLY_CURRENT_NOW=%s\n' "$label" "$level" "$current" > "$dir/uevent"
+  # A nominal virtual temperature, in millidegrees C.
+  echo $((38000 + plugged * 3000)) >/sys/class/thermal/thermal_zone_flopalab/temp
+  printf 'POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=%s\nPOWER_SUPPLY_CAPACITY=%s\nPOWER_SUPPLY_VOLTAGE_NOW=7700000\nPOWER_SUPPLY_CURRENT_NOW=%s\nPOWER_SUPPLY_TEMP=250\nPOWER_SUPPLY_HEALTH=Good\nPOWER_SUPPLY_TECHNOLOGY=Li-ion\nPOWER_SUPPLY_CHARGE_FULL=4000000\nPOWER_SUPPLY_CHARGE_NOW=%s\nPOWER_SUPPLY_TIME_TO_EMPTY_NOW=%s\nPOWER_SUPPLY_TIME_TO_FULL_NOW=%s\nPOWER_SUPPLY_POWER_AVG=%s\n' "$label" "$level" "$current" "$((level * 40000))" "$seconds_empty" "$seconds_full" "$((current * 77 / 10))" > "$dir/uevent"
   printf 'POWER_SUPPLY_NAME=USB\nPOWER_SUPPLY_TYPE=USB\nPOWER_SUPPLY_ONLINE=%s\n' "$plugged" > /sys/class/power_supply/USB/uevent
+  # The new UI keeps a snapshot updated via Linux power-supply events.
+  if [[ -e "$run/state" ]]; then
+    python3 - "$dir/uevent" 2>"$run/battery-event.log" <<'PYEVENT' || true
+import socket, sys
+with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 15) as sock:
+    event = b'change@/devices/virtual/power_supply/BAT0\0ACTION=change\0SUBSYSTEM=power_supply\0'
+    sock.sendto(event + open(sys.argv[1], 'rb').read().replace(b'\n', b'\0'), (0, 1))
+PYEVENT
+  fi
 }
 monotime() { local up; read -r up _ < /proc/uptime; printf '%s\n' "${up%%.*}"; }
 tick() {

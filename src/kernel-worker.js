@@ -86,25 +86,18 @@ fi`],{user:'root'});
  }
  if(apps)await prepareApps(apps);
  if(graphics)await prepareGraphics(graphics);
- const virtualWifi=kernelWifi?await provisionKernelWifi():await installVirtualWifi();
- const startup=await vm.exec('/bin/sh',['-ec',`
-alive() { ps -C flipctl -o stat= | grep -qv '^[[:space:]]*Z'; }
-if [ "$1" = refresh ] && alive; then
- pkill -TERM -x flipctl || true
- for i in $(seq 1 40); do alive || break; sleep .1; done
- if alive; then pkill -KILL -x flipctl; fi
-fi
-if ! alive; then nohup /usr/local/bin/start-flipper-web >/tmp/flipctl.log 2>&1 </dev/null & fi
- `,'startup',apps||graphics||virtualWifi?'refresh':'resume'],{user:'root'});
- if(startup.exitCode!==0)throw Error(startup.stderr);
+ if(kernelWifi)await provisionKernelWifi();else await installVirtualWifi();
  if(kernelWifi)await ensureGuestPython();
  const devices=await initializeDevices();
  try{await startLedClass();}
  catch(error){send('console',{text:'Virtual LED class: '+error.message+'\n'});}
  if(!kernelWifi)await ensureGuestPython();
+ const appDir=await vm.exec('/bin/sh',['-ec','mkdir -p /home/user/Apps; chown user:user /home/user/Apps'],{user:'root'});
+ if(appDir.exitCode!==0)throw Error(appDir.stderr);
  try{wifiScannerPath=await ensureWifiScanner(vm);}
  catch(error){send('console',{text:'Wi-Fi Scanner setup: '+error.message+'\n'});}
- send('phase',{text:'Starting FlipCTL'});
+ send('phase',{text:'Starting FlipCTL · build 24'});
+ await startFlipctl();
 
  let ready=false;
  for(let i=0;i<100;i++){
@@ -112,11 +105,55 @@ if ! alive; then nohup /usr/local/bin/start-flipper-web >/tmp/flipctl.log 2>&1 <
   catch(e){if(i===99)throw e;}
   await new Promise(r=>setTimeout(r,300));
  }
- if(!ready)throw Error('FlipCTL не ответил. Откройте журнал загрузки.');
+ if(!ready){
+  const debug=await vm.exec('/usr/bin/tail',['-c','2048','/tmp/flipctl.log'],{user:'root'});
+  throw Error('FlipCTL did not start. '+debug.stdout);
+ }
  const release=await vm.exec('/usr/bin/uname',['-rv'],{timeout:5000}).catch(()=>null);
  send('ready',{profile,devices,kernelRelease:release?.exitCode===0?release.stdout.trim().split(' ')[0]:null,kernelVersion:release?.exitCode===0?release.stdout.trim():null});
  await save();
  saveTimer=setInterval(()=>save().catch(e=>send('save-error',{error:e.message})),10000);
+}
+// Bind this session's verified build over the read-only base. No migration of
+// the user's OPFS disk is needed and the same overlay serves both profiles.
+async function startFlipctl(){
+ const [bytes,shim]=await Promise.all([
+  checkedRuntime('flipctl-24.tar.gz','0759032ecaf88ee3a13bffa60f76690ad81ceedec5eb3a43fe481b631b35d253'),
+  fetch(asset('./guest/flipctl-profile.so')).then(r=>{if(!r.ok)throw Error('Profile adapter missing');return r.arrayBuffer();})
+ ]);
+ const stage=await vm.exec('/bin/sh',['-ec',`
+  mkdir -p /run/flopalab-ui
+  tar -xf - -C /run/flopalab-ui ./bin/flipctl ./share/flipctl/assets/remote/device.png
+  test -x /run/flopalab-ui/bin/flipctl
+ `],{input:bytes,user:'root',timeout:45000});
+ if(stage.exitCode!==0)throw Error('FlipCTL extraction failed: '+stage.stderr);
+ const startup=await vm.exec('/bin/sh',['-ec',`
+  cd /run/flopalab-ui
+  cat >profile.so
+  echo '68b1a44d50c4a4192605108fb7ab7fd37ee230ec9b2ee7aa56882d31676d86ba  profile.so' | sha256sum -c - >/dev/null
+  alive() { ps -C flipctl -o stat= | grep -qv '^[[:space:]]*Z'; }
+  if alive; then
+    pkill -TERM -x flipctl || true
+    for i in $(seq 1 40); do alive || break; sleep .1; done
+    if alive; then pkill -KILL -x flipctl; fi
+  fi
+  mount --bind "$PWD/bin/flipctl" /usr/bin/flipctl
+  mount --bind "$PWD/share/flipctl/assets/remote" /usr/share/flipctl/assets/remote
+  awk -v profile="$1" '$5=="/" {$4="/@"profile} {print}' /proc/self/mountinfo >/run/flopalab-mountinfo
+  # The legacy Wi-Fi library must still reach launched applications.
+  sed 's@ /usr/bin/flipctl --headless@ /run/flopalab-ui/launch --headless@' /usr/local/bin/start-flipper-web >start
+  grep -q '/run/flopalab-ui/launch' start
+  cat >launch <<'LAUNCH'
+#!/bin/sh
+export FLOPA_APP_PRELOAD="$LD_PRELOAD"
+export LD_PRELOAD="/run/flopalab-ui/profile.so $LD_PRELOAD"
+exec /usr/bin/flipctl "$@"
+LAUNCH
+  chmod 755 launch start
+  cd /
+  nohup /run/flopalab-ui/start >/tmp/flipctl.log 2>&1 </dev/null &
+ `,'flopalab',profile==='kde'?'Desktop':'Basic'],{user:'root',input:new Uint8Array(shim),timeout:30000});
+ if(startup.exitCode!==0)throw Error('FlipCTL startup failed: '+startup.stderr);
 }
 async function checkedRuntime(name,expected){
  const res=await fetch(asset('./assets/'+name));
