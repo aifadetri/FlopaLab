@@ -1,3 +1,4 @@
+import {mountMcu} from './mcu.js';
 import {createExplorer} from './explorer.js';
 // SPDX-License-Identifier: MIT
 import {connectDesktop, disconnectDesktop, desktopMessage} from './desktop.js';
@@ -13,6 +14,13 @@ let sidebarView = 'explorer';
 const supported = typeof WebAssembly.Suspending === 'function';
 const requests = new Map(), operations = new Map();
 let worker, seq = 0, state = 'off', profile = 'kde', bootPromise, equipment, polling, appLedOverrides;
+let mcu;
+function closeMcu(){
+  mcu?.stop();mcu=null;
+  $('boot-panel').hidden=true;
+}
+window.flopaMcuKey=(key,down)=>mcu?.key(key,down);
+function mcuError(e){log('MCU display: '+e.message+'\n');phase('MCU display unavailable: '+e.message)}
 let zoom=false, networkView=false;
 const networkLab = createNetworkLab($('network-lab'), {
   changeNetwork, adjust:values=>adjust(values,'network-result'), session:activeSession, download,
@@ -54,9 +62,11 @@ function controls() {
   $('export-report').disabled = !ready || locked || reportExporting;
   $('start').textContent = state === 'boot' ? 'Starting…' : ready ? 'Restart' : 'Start';
   $('boot-title').textContent = state === 'boot' ? 'Starting Flipper One' : 'Power on your Flipper';
-  $('home').setAttribute('aria-pressed', String(!networkView && currentPage !== '/apps'));
+  $('home').setAttribute('aria-pressed', String(!networkView && (!currentPage || currentPage==='/')));
   $('apps').setAttribute('aria-pressed', String(!networkView && currentPage === '/apps'));
-  $('home').disabled = locked || (!ready && !networkView);
+  $('mcu').disabled = locked;
+  $('mcu').setAttribute('aria-pressed',String(!networkView && currentPage==='/mcu'));
+  $('home').disabled = locked || (!ready && !networkView && currentPage!=='/mcu');
   for (const id of ['apps','save','stop']) $(id).disabled = !ready || locked;
   $('lab-controls').disabled = !ready || locked;
   $('network-controls').disabled = !ready || locked;
@@ -74,7 +84,7 @@ function controls() {
   explorer.setLocked(locked);
   for (const button of $('saved-flippers').querySelectorAll('button')) button.disabled = locked || !supported || Boolean(scenario);
   for (const button of document.querySelectorAll('#installed-apps button')) button.disabled = !ready || locked;
-  $('zoom').disabled=$('panel-png').disabled=!ready || networkView || currentPage!=='/';
+  $('zoom').disabled=$('panel-png').disabled=networkView || (currentPage!=='/mcu' && (!ready || currentPage!=='/'));
   $('desktop-png').disabled=!ready || monitor==='off';
   for(const n of ['test-disk','backup','restore'])$(n).disabled=locked || !supported || Boolean(scenario);
 }
@@ -104,6 +114,8 @@ function dropRequests(reason) {
   requests.clear();
 }
 function dispose() {
+  closeMcu();
+  $('device').onload=null;
   appLedOverrides=undefined;
   clearInterval(polling);
   disconnectDesktop();
@@ -121,6 +133,7 @@ function dispose() {
   }
   $('shell-status').textContent = 'Powered off';
   $('network-info').textContent = 'Network idle';
+  frames=0;$('frames').textContent='256 × 144';
   currentPage = ''; $('device').removeAttribute('src'); $('device').hidden = true;
   monitor = 'off'; $('monitor').hidden = true; $('screens').classList.remove('dual');
   $('boot').hidden = false; $('status').dataset.live = 'false'; delete document.body.dataset.frames;
@@ -164,18 +177,30 @@ window.flipperFrame = () => {
   }
 };
 window.flipperNavigate = (path, focus = true) => {
-  if (state !== 'ready' || !['/','/apps'].includes(path)) return;
+  if (state==='off' && path==='/' && currentPage==='/mcu') {
+    dispose();controls();return;
+  }
+  if (!(state==='ready'||(state==='off'&&path==='/mcu')) || !['/','/apps','/mcu'].includes(path)) return;
   if (focus && networkView) showNetworkLab(false);
   if (currentPage !== path) {
+    closeMcu();
     dropRequests('Смена экрана'); currentPage = path;
     const frame = $('device');
     frame.onload = () => {
+      if(path!==currentPage)return;
       frame.contentDocument?.body.classList.toggle('zoom',zoom);
+      if(path==='/mcu'){
+        const panel=frame.contentDocument?.querySelector('#panel');
+        if(!panel)return;
+        mcu=mountMcu(panel,{hardware:()=>equipment,frame:window.flipperFrame,fail:mcuError,
+          running:state==='ready',leave:()=>window.flipperNavigate('/'),
+          power:()=>state==='ready'?$('stop').click():$('start').click()});
+      }
       updateDeviceLeds();
       if (focus && !networkView) frame.contentWindow.focus();
       controls();
     };
-    frame.src = path === '/apps' ? 'apps-panel.html' : 'device-panel.html?skin=lab&v=battery-bars-1';
+    frame.src = path === '/apps' ? 'apps-panel.html' : 'device-panel.html?skin=lab&v=mcu-1'+(path==='/mcu'?'&mode=mcu':'');
     frame.hidden = false; $('boot').hidden = true;controls();
   } else if (focus && !networkView) $('device').contentWindow.focus();
 };
@@ -310,13 +335,15 @@ function start() {
   if (!supported) return Promise.reject(Error('Нужен браузер с WebAssembly JSPI, например актуальный Chrome или Edge.'));
   dispose(); state='boot'; controls(); frames=0;
   $('log').textContent='';
+  $('boot-panel').hidden=false;
+  mcu=mountMcu($('boot-panel'),{boot:true,fail:mcuError});
   if(!replaying)scenarioEvents.length=0;
   phase('Preparing Linux'); $('bar').style.width='2%';
   $('shell-status').textContent = 'Waiting for Linux';
   $('network-info').textContent='Waiting for Linux networking…';
   $('storage-info').textContent='Opening the profile disk…';
   if(!scenario)navigator.storage?.persist?.().catch(()=>{});
-  worker=new Worker(new URL('./kernel-worker.js?v=scenario-1',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./kernel-worker.js?v=mcu-1',import.meta.url),{type:'module'});
   const sender=worker;
   bootPromise = new Promise((resolve,reject)=>{
     function fail(message,detail=message) {
@@ -419,7 +446,7 @@ function showNetworkLab(visible) {
   controls();
 }
 $('open-network-lab').onclick = () => showNetworkLab(true);
-for (const [id,path] of [['home','/'],['apps','/apps']]) {
+for (const [id,path] of [['home','/'],['mcu','/mcu'],['apps','/apps']]) {
   $(id).onclick = () => {showNetworkLab(false);window.flipperNavigate(path);};
 }
 function sizeShell() {
@@ -518,7 +545,7 @@ function screenPNG(desktop){
 $('panel-png').onclick=()=>screenPNG(false);$('desktop-png').onclick=()=>screenPNG(true);
 $('zoom').onclick=()=>{zoom=!zoom;$('zoom').setAttribute('aria-pressed',String(zoom));$('device').contentDocument?.body.classList.toggle('zoom',zoom);$('device').contentWindow.focus();};
 async function diskOperation(type,mode,diskName,file){
-  const tool=new Worker(new URL('./kernel-worker.js?v=scenario-1',import.meta.url),{type:'module'});
+  const tool=new Worker(new URL('./kernel-worker.js?v=mcu-1',import.meta.url),{type:'module'});
   try{
     return await new Promise((resolve,reject)=>{
       tool.onerror=e=>reject(Error(e.message));
@@ -940,6 +967,7 @@ $('export-report').onclick=async()=>{
       '## Environment','',
       '- FlopaLab build: '+scenarioBuildId,
       '- FlipCTL: '+document.querySelector('.build-strip dd').textContent.trim(),
+      '- MCU: 0.2.0 (display simulation)',
       '- Linux: '+(kernelVersion || $('guest-linux').textContent),
       '- Profile: '+profileNames[spec.profile],
       '- Wi-Fi engine: '+spec.engine,
@@ -973,6 +1001,7 @@ for(const a of document.querySelectorAll('a[data-leave]'))a.addEventListener('cl
 });
 profileUI();controls();
 if (scenario || launchURL.searchParams.get('view') === 'network') showNetworkLab(true);
+else if (!launchRequested && launchURL.searchParams.get('view') === 'mcu') window.flipperNavigate('/mcu');
 if (scenario) {
   $('scenario-playback').hidden=false;
   $('scenario-title').textContent=scenarioTitle(scenario);

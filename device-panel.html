@@ -181,7 +181,10 @@ document.getElementById('toggle').addEventListener('change', e => {
   document.body.classList.toggle('show', e.target.checked);
 });
 
-flipperStream((grey, x, y, w, h) => blitter.draw(grey, x, y, w, h),
+if(new URLSearchParams(location.search).get('mode')==='mcu'){
+  stat.textContent='MCU 0.2.0 · Display sim';
+  flipperSend=(key,down)=>parent.flopaMcuKey(key,down);
+}else flipperStream((grey, x, y, w, h) => blitter.draw(grey, x, y, w, h),
               (text, ok) => {
                 stat.textContent = text;
                 document.body.classList.toggle('nosignal', ok === false);

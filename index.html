@@ -7,7 +7,7 @@
   <title>FlopaLab by @aifadetri · Emulator</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="vendor/xterm.css">
-  <link rel="stylesheet" href="emulator.css?v=scenario-1">
+  <link rel="stylesheet" href="emulator.css?v=mcu-1">
   <link rel="stylesheet" href="network-lab.css?v=3">
 </head>
 <body class="emulator">
@@ -20,7 +20,8 @@
       <div>
         <h1 id="profile-title">Flipper One</h1><p id="profile-description"></p>
         <dl class="build-strip" aria-label="Emulator build">
-          <div><dt>FlipCTL</dt><dd>ospack 862 <code>a8efa4a</code></dd></div>
+          <div><dt>FlipCTL</dt><dd>build 24 <code>ceb82ca</code></dd></div>
+          <div><dt>MCU</dt><dd>0.2.0 <code>display sim</code></dd></div>
           <div><dt>Linux</dt><dd><code id="guest-linux">7.3.4+</code></dd></div>
         </dl>
       </div>
@@ -67,6 +68,7 @@
       <div class="workspace-bar">
         <nav class="view-switch" aria-label="Handheld view">
           <button id="home" aria-pressed="true" disabled>Device</button>
+          <button id="mcu" disabled aria-pressed="false" title="MCU display · Linux keeps running">MCU</button>
           <button id="apps" aria-pressed="false" disabled>App catalog</button>
           <button id="open-network-lab" disabled aria-pressed="false" aria-controls="network-lab">Network Lab</button>
         </nav>
@@ -94,7 +96,7 @@
       <section id="screens" aria-label="Emulator displays">
         <section class="machine" id="handheld" aria-label="Handheld display">
           <div id="boot">
-            <div class="boot-photo"><img id="boot-device" src="device.png" width="2048" height="1080" alt=""><canvas id="boot-leds" width="2048" height="1080" aria-hidden="true"></canvas></div>
+            <div class="boot-photo"><img id="boot-device" src="device.png" width="2048" height="1080" alt=""><canvas id="boot-panel" width="256" height="144" hidden></canvas><canvas id="boot-leds" width="2048" height="1080" aria-hidden="true"></canvas></div>
             <h2 id="boot-title">Power on your Flipper</h2>
             <p id="boot-detail">Start Linux to activate the handheld.</p>
             <div class="progress"><div id="bar"></div></div>
@@ -244,6 +246,6 @@
       <div class="actions"><button value="cancel" autofocus>Cancel</button><button class="delete-confirm" value="delete">Delete copy</button></div>
     </form>
   </dialog>
-  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=scenario-1');</script>
+  <script type="module">import {isolate} from './host-env.js'; await isolate(); await import('./main.js?v=mcu-1');</script>
 </body>
 </html>
